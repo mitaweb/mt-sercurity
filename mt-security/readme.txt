@@ -4,7 +4,7 @@ Tags: security, firewall, 2fa, anti-spam, brute force, hide login, xmlrpc
 Requires at least: 5.3
 Tested up to: 6.7
 Requires PHP: 7.2
-Stable tag: 1.1.0
+Stable tag: 1.1.1
 License: GPLv2 or later
 
 Bộ bảo mật toàn diện, nhẹ và nhanh cho WordPress.
@@ -41,6 +41,14 @@ Bộ bảo mật toàn diện, nhẹ và nhanh cho WordPress.
 * Nếu dùng Cloudflare/Proxy, bật tùy chọn "Đang dùng Cloudflare/Proxy tin cậy" để lấy đúng IP và whitelist IP của bạn.
 
 == Changelog ==
+
+= 1.1.1 =
+Bảo đảm plugin/theme đã cài luôn cập nhật được khi bật "Chống mã độc & cài cắm".
+* Sửa: admin chưa duyệt bị mất cả trang Plugins (do bị gỡ quyền activate_plugins) nên không cập nhật được plugin. Nay vẫn vào trang Plugins và cập nhật bình thường; chỉ bị chặn cài mới, bật/tắt/xóa plugin (chặn trước khi WordPress nạp code plugin, cả qua REST API), các link/thao tác hàng loạt tương ứng được ẩn.
+* Cập nhật kiểu "tắt tạm → thay file → bật lại" của WordPress chạy trọn vẹn với mọi quản trị viên: chỉ đúng plugin đang được cập nhật được phép tắt tạm và bật lại (vé dùng 1 lần, theo từng user).
+* Bật lại plugin sau cập nhật không còn gửi email "Plugin được kích hoạt".
+* "Thay thế bằng bản tải lên" (cập nhật plugin trả phí bằng file zip) được ghi là cập nhật, không phải cài mới.
+* Sau khi cập nhật, drop-in chuẩn (advanced-cache.php, object-cache.php, db.php...) do plugin cache ghi lại được tự chấp nhận trong 1 giờ — không báo động nhầm. File trong mu-plugins vẫn bị báo như thường.
 
 = 1.1.0 =
 Chống các kiểu hack WordPress phổ biến 2025–2026 (lỗ hổng upload file tùy ý, cài plugin tùy ý, leo thang đặc quyền, backdoor trong mu-plugins, plugin giả tự ẩn, bản cập nhật bị chèn mã).

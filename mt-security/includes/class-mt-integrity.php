@@ -38,8 +38,12 @@ class MT_Sec_Integrity {
 	/**
 	 * Quyền cài cắm code: chỉ admin đã duyệt mới có.
 	 */
+	/*
+	 * activate_plugins được GIỮ để admin chưa duyệt vẫn vào trang Plugins và cập nhật
+	 * plugin đã cài; thao tác bật/tắt/xóa bị chặn riêng trong gate_plugin_actions().
+	 */
 	const CODE_CAPS = array(
-		'install_plugins', 'upload_plugins', 'activate_plugins', 'delete_plugins', 'edit_plugins',
+		'install_plugins', 'upload_plugins', 'delete_plugins', 'edit_plugins',
 		'install_themes', 'upload_themes', 'switch_themes', 'delete_themes', 'edit_themes',
 		'promote_users', 'create_users', 'edit_users', 'delete_users', 'remove_users', 'unfiltered_upload',
 	);
@@ -68,6 +72,14 @@ class MT_Sec_Integrity {
 		// ----- Khóa quyền cài plugin/theme cho admin chưa duyệt -----
 		if ( ! empty( $this->s['lock_installs'] ) ) {
 			add_filter( 'user_has_cap', array( $this, 'filter_caps' ), 9999, 4 );
+			// Admin chưa duyệt: vẫn vào trang Plugins & CẬP NHẬT được plugin đã cài,
+			// nhưng không bật/tắt/xóa plugin (bật plugin = chạy code của nó).
+			add_action( 'load-plugins.php', array( $this, 'gate_plugin_actions' ), 0 );
+			add_action( 'load-update.php', array( $this, 'gate_plugin_actions' ), 0 );
+			add_filter( 'rest_pre_dispatch', array( $this, 'gate_rest_plugins' ), 10, 3 );
+			add_filter( 'plugin_action_links', array( $this, 'hide_plugin_links' ), 9999 );
+			add_filter( 'network_admin_plugin_action_links', array( $this, 'hide_plugin_links' ), 9999 );
+			add_filter( 'bulk_actions-plugins', array( $this, 'hide_bulk_actions' ), 9999 );
 		}
 
 		// ----- Khóa option quan trọng trước kẻ lạ -----
@@ -81,6 +93,8 @@ class MT_Sec_Integrity {
 
 		// ----- Nhật ký cài/cập nhật/kích hoạt plugin & theme -----
 		add_action( 'upgrader_process_complete', array( $this, 'on_upgrade' ), 10, 2 );
+		// Cho phép quy trình CẬP NHẬT plugin đã cài (tắt tạm -> thay file -> bật lại) chạy trọn vẹn.
+		add_filter( 'upgrader_pre_install', array( $this, 'open_update_window' ), 9, 2 );
 		add_action( 'activated_plugin', array( $this, 'on_activate' ), 10, 1 );
 		add_action( 'deactivated_plugin', array( $this, 'on_deactivate' ), 10, 1 );
 		add_action( 'switch_theme', array( $this, 'on_switch_theme' ), 10, 1 );
@@ -148,6 +162,110 @@ class MT_Sec_Integrity {
 	}
 
 	/**
+	 * User hiện tại có bị khóa thao tác cài cắm code không (admin chưa duyệt).
+	 *
+	 * @return bool
+	 */
+	private function is_locked_user() {
+		if ( ( defined( 'WP_CLI' ) && WP_CLI ) || ! MT_Sec_User_Guard::has_baseline() || ! is_user_logged_in() ) {
+			return false;
+		}
+		if ( is_multisite() && is_super_admin() ) {
+			return false;
+		}
+		return ! MT_Sec_User_Guard::is_authorized( get_current_user_id() );
+	}
+
+	/**
+	 * Chặn bật / tắt / xóa plugin với admin chưa duyệt (trước khi WP nạp code plugin).
+	 * Cập nhật plugin (upgrade-plugin, update-selected) và bật/tắt tự động cập nhật vẫn cho phép.
+	 */
+	public function gate_plugin_actions() {
+		if ( ! $this->is_locked_user() ) {
+			return;
+		}
+		global $pagenow;
+		$actions = array();
+		foreach ( array( 'action', 'action2' ) as $k ) {
+			if ( isset( $_REQUEST[ $k ] ) && is_string( $_REQUEST[ $k ] ) ) { // phpcs:ignore
+				$actions[] = sanitize_key( $_REQUEST[ $k ] ); // phpcs:ignore
+			}
+		}
+		$blocked = array( 'activate', 'activate-selected', 'deactivate', 'deactivate-selected', 'delete-selected', 'error_scrape', 'resume' );
+
+		if ( 'update.php' === $pagenow ) {
+			// Chỉ cho "bật lại" đúng plugin vừa được chính user này cập nhật.
+			if ( in_array( 'activate-plugin', $actions, true ) ) {
+				$plugin = isset( $_GET['plugin'] ) ? sanitize_text_field( wp_unslash( $_GET['plugin'] ) ) : ''; // phpcs:ignore
+				if ( get_transient( 'mt_sec_reactivate_' . md5( get_current_user_id() . '|' . $plugin ) ) ) {
+					return;
+				}
+				// Trang kết quả sau khi bật lại (WP tự chuyển hướng tới &success=1 / &failure=1):
+				// không bật thêm gì — chỉ cho qua khi plugin đó vốn đã đang chạy.
+				if ( ( isset( $_GET['success'] ) || isset( $_GET['failure'] ) ) && function_exists( 'is_plugin_active' ) && is_plugin_active( $plugin ) ) { // phpcs:ignore
+					return;
+				}
+				$blocked = array( 'activate-plugin' );
+			} else {
+				return;
+			}
+		}
+
+		if ( array_intersect( $actions, $blocked ) ) {
+			$this->log( 'action_blocked', implode( ',', $actions ) . ( isset( $_REQUEST['plugin'] ) && is_string( $_REQUEST['plugin'] ) ? ' ' . sanitize_text_field( wp_unslash( $_REQUEST['plugin'] ) ) : '' ), true ); // phpcs:ignore
+			wp_die(
+				esc_html__( 'MT Security: tài khoản của bạn chưa được duyệt là quản trị viên tin cậy nên chỉ được CẬP NHẬT plugin, không được bật/tắt/xóa plugin. Nhờ quản trị viên chính duyệt tài khoản trong MT Security.', 'mt-security' ),
+				esc_html__( 'Không được phép', 'mt-security' ),
+				array( 'response' => 403, 'back_link' => true )
+			);
+		}
+	}
+
+	/**
+	 * Chặn bật/tắt/xóa plugin qua REST API (/wp/v2/plugins) với admin chưa duyệt.
+	 *
+	 * @param mixed           $result  Kết quả.
+	 * @param WP_REST_Server  $server  Server.
+	 * @param WP_REST_Request $request Request.
+	 * @return mixed
+	 */
+	public function gate_rest_plugins( $result, $server, $request ) {
+		if ( null !== $result || 'GET' === $request->get_method() || 0 !== strpos( $request->get_route(), '/wp/v2/plugins' ) ) {
+			return $result;
+		}
+		if ( $this->is_locked_user() ) {
+			return new WP_Error( 'mt_sec_plugin_locked', __( 'Chỉ quản trị viên đã duyệt mới bật/tắt/xóa được plugin.', 'mt-security' ), array( 'status' => 403 ) );
+		}
+		return $result;
+	}
+
+	/**
+	 * Ẩn link Kích hoạt / Tắt / Xóa với admin chưa duyệt (vẫn giữ link cập nhật).
+	 *
+	 * @param array $links Links.
+	 * @return array
+	 */
+	public function hide_plugin_links( $links ) {
+		if ( $this->is_locked_user() ) {
+			unset( $links['activate'], $links['deactivate'], $links['delete'], $links['network_activate'], $links['network_deactivate'] );
+		}
+		return $links;
+	}
+
+	/**
+	 * Ẩn thao tác hàng loạt bật/tắt/xóa với admin chưa duyệt (giữ "Cập nhật").
+	 *
+	 * @param array $actions Thao tác.
+	 * @return array
+	 */
+	public function hide_bulk_actions( $actions ) {
+		if ( $this->is_locked_user() ) {
+			unset( $actions['activate-selected'], $actions['deactivate-selected'], $actions['delete-selected'], $actions['network-activate-selected'], $actions['network-deactivate-selected'] );
+		}
+		return $actions;
+	}
+
+	/**
 	 * Chặn kẻ lạ sửa option quan trọng (giữ giá trị cũ).
 	 *
 	 * @param mixed  $value     Giá trị mới.
@@ -169,6 +287,10 @@ class MT_Sec_Integrity {
 			return $old_value;
 		}
 
+		if ( 'active_plugins' === $option && $this->is_update_toggle( $value, $old_value ) ) {
+			return $value; // Tắt/bật lại đúng plugin đang được cập nhật -> hợp lệ.
+		}
+
 		if ( self::trusted_context() ) {
 			if ( in_array( $option, array( 'siteurl', 'home', 'admin_email' ), true ) ) {
 				$this->log( 'option_changed', sprintf( '%s: %s → %s', $option, self::short( $old_value ), self::short( $value ) ), true );
@@ -179,6 +301,70 @@ class MT_Sec_Integrity {
 		$detail = 0 === strpos( $option, 'mt_sec' ) ? $option : sprintf( '%s: %s → %s', $option, self::short( $old_value ), self::short( $value ) );
 		$this->log( 'option_blocked', $detail, true );
 		return $old_value;
+	}
+
+	/**
+	 * Plugin đang được cập nhật trong request này (được phép tắt tạm).
+	 *
+	 * @var string[]
+	 */
+	private $updating = array();
+
+	/**
+	 * Trước khi WordPress thay file của plugin đã cài: ghi nhận để cho phép
+	 * tắt tạm plugin đó, và bật lại nó sau cập nhật (iframe "Kích hoạt lại").
+	 * Chỉ áp dụng cho plugin ĐÃ CÀI và đang bật, với user có quyền update_plugins.
+	 *
+	 * @param bool|WP_Error $response Phản hồi.
+	 * @param array         $extra    Thông tin (plugin).
+	 * @return bool|WP_Error
+	 */
+	public function open_update_window( $response, $extra ) {
+		if ( is_wp_error( $response ) || empty( $extra['plugin'] ) || ! is_string( $extra['plugin'] ) ) {
+			return $response;
+		}
+		$plugin = $extra['plugin'];
+		if ( ! current_user_can( 'update_plugins' ) || ! file_exists( WP_PLUGIN_DIR . '/' . $plugin ) ) {
+			return $response;
+		}
+		if ( ! function_exists( 'is_plugin_active' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/plugin.php';
+		}
+		if ( is_plugin_active( $plugin ) ) {
+			$this->updating[ $plugin ] = true;
+			// Vé bật lại: 1 lần, gắn với user, hết hạn sau 1 giờ.
+			set_transient( 'mt_sec_reactivate_' . md5( get_current_user_id() . '|' . $plugin ), 1, HOUR_IN_SECONDS );
+		}
+		return $response;
+	}
+
+	/**
+	 * Thay đổi active_plugins có phải chỉ là tắt tạm / bật lại plugin đang cập nhật không.
+	 *
+	 * @param mixed $value     Mới.
+	 * @param mixed $old_value Cũ.
+	 * @return bool
+	 */
+	private function is_update_toggle( $value, $old_value ) {
+		if ( ! is_array( $value ) || ! is_array( $old_value ) || ! function_exists( 'get_current_user_id' ) ) {
+			return false;
+		}
+		$added   = array_values( array_diff( $value, $old_value ) );
+		$removed = array_values( array_diff( $old_value, $value ) );
+
+		// Tắt tạm đúng 1 plugin đang được cập nhật trong request này.
+		if ( empty( $added ) && 1 === count( $removed ) && isset( $this->updating[ $removed[0] ] ) ) {
+			return true;
+		}
+		// Bật lại đúng 1 plugin vừa cập nhật, bằng vé của chính user đó.
+		if ( empty( $removed ) && 1 === count( $added ) && is_string( $added[0] ) ) {
+			$key = 'mt_sec_reactivate_' . md5( get_current_user_id() . '|' . $added[0] );
+			if ( get_transient( $key ) && current_user_can( 'update_plugins' ) ) {
+				delete_transient( $key );
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**
@@ -297,10 +483,12 @@ class MT_Sec_Integrity {
 			'theme_updated'    => __( 'Theme được cập nhật', 'mt-security' ),
 			'core_updated'     => __( 'WordPress được cập nhật', 'mt-security' ),
 			'plugin_activated' => __( 'Plugin được kích hoạt', 'mt-security' ),
+			'plugin_reactivated' => __( 'Plugin được bật lại sau cập nhật', 'mt-security' ),
 			'plugin_deactivated' => __( 'Plugin bị tắt', 'mt-security' ),
 			'theme_switched'   => __( 'Đổi theme', 'mt-security' ),
 			'option_changed'   => __( 'Cấu hình quan trọng bị thay đổi', 'mt-security' ),
 			'option_blocked'   => __( 'ĐÃ CHẶN thay đổi cấu hình quan trọng', 'mt-security' ),
+			'action_blocked'   => __( 'ĐÃ CHẶN bật/tắt/xóa plugin bởi admin chưa duyệt', 'mt-security' ),
 			'admin_blocked'    => __( 'ĐÃ CHẶN tạo/nâng quyền admin trái phép', 'mt-security' ),
 			'scan_issues'      => __( 'Quét phát hiện dấu hiệu mã độc', 'mt-security' ),
 		);
@@ -361,14 +549,22 @@ class MT_Sec_Integrity {
 			$items = isset( $extra[ $key ] ) ? (array) $extra[ $key ] : ( isset( $extra[ $type ] ) ? (array) $extra[ $type ] : array() );
 		}
 		$detail = implode( ', ', array_filter( $items ) );
-		$event  = $type . ( 'install' === $action ? '_installed' : '_updated' );
+
+		// "Thay thế bản hiện tại bằng bản tải lên" (cập nhật plugin trả phí bằng file zip) là CẬP NHẬT, không phải cài mới.
+		$overwrite = is_object( $upgrader ) && isset( $upgrader->skin->overwrite ) ? (string) $upgrader->skin->overwrite : '';
+		$is_new    = 'install' === $action && ! in_array( $overwrite, array( 'update-plugin', 'downgrade-plugin', 'update-theme', 'downgrade-theme' ), true );
+		$event     = $type . ( $is_new ? '_installed' : '_updated' );
 
 		// Cài mới -> luôn email; cập nhật -> chỉ ghi log (tránh spam khi auto-update).
-		$this->log( $event, '' !== $detail ? $detail : '?', 'install' === $action );
+		$this->log( $event, '' !== $detail ? $detail : '?', $is_new );
+
+		// Plugin cache/object-cache thường ghi lại drop-in (advanced-cache.php, object-cache.php...)
+		// sau khi cập nhật -> tự chấp nhận thay đổi drop-in trong 1 giờ tới để không báo động nhầm.
+		update_option( 'mt_sec_dropin_window', time() + HOUR_IN_SECONDS, false );
 
 		// File vừa thay đổi -> nhắc quét lại sau ít phút để so checksum bản mới.
 		if ( ! empty( $this->s['scan_daily'] ) && ! wp_next_scheduled( self::CRON_HOOK, array( 'after_upgrade' ) ) ) {
-			wp_schedule_single_event( time() + 10 * MINUTE_IN_SECONDS, self::CRON_HOOK, array( 'after_upgrade' ) );
+			wp_schedule_single_event( time() + 15 * MINUTE_IN_SECONDS, self::CRON_HOOK, array( 'after_upgrade' ) );
 		}
 	}
 
@@ -378,7 +574,10 @@ class MT_Sec_Integrity {
 	 * @param string $plugin Plugin file.
 	 */
 	public function on_activate( $plugin ) {
-		$this->log( 'plugin_activated', $plugin, true );
+		global $pagenow;
+		// Bật lại tự động sau khi cập nhật (update.php?action=activate-plugin) -> chỉ ghi log, không email.
+		$reactivate = 'update.php' === $pagenow && isset( $_GET['action'] ) && 'activate-plugin' === $_GET['action']; // phpcs:ignore
+		$this->log( $reactivate ? 'plugin_reactivated' : 'plugin_activated', $plugin, ! $reactivate );
 	}
 
 	/**
@@ -693,12 +892,35 @@ class MT_Sec_Integrity {
 			update_option( self::FILES_BASELINE, $now, false );
 			return;
 		}
+		// Ngay sau khi cập nhật plugin/theme: chấp nhận drop-in chuẩn của WordPress
+		// (advanced-cache.php, object-cache.php, db.php...) do plugin cache ghi lại.
+		// mu-plugins và file lạ khác vẫn bị báo như thường.
+		$window  = (int) get_option( 'mt_sec_dropin_window', 0 );
+		$dropins = array();
+		if ( $window > time() ) {
+			if ( ! function_exists( '_get_dropins' ) ) {
+				require_once ABSPATH . 'wp-admin/includes/plugin.php';
+			}
+			foreach ( array_keys( _get_dropins() ) as $name ) {
+				$dropins[ 'wp-content/' . $name ] = true;
+			}
+		}
+		$accepted = false;
 		foreach ( $now as $rel => $md5 ) {
-			if ( ! isset( $old[ $rel ] ) ) {
+			if ( isset( $old[ $rel ] ) && $old[ $rel ] === $md5 ) {
+				continue;
+			}
+			if ( isset( $dropins[ $rel ] ) ) {
+				$old[ $rel ] = $md5;
+				$accepted    = true;
+			} elseif ( ! isset( $old[ $rel ] ) ) {
 				$report['new_files'][] = $rel;
-			} elseif ( $old[ $rel ] !== $md5 ) {
+			} else {
 				$report['changed_files'][] = $rel;
 			}
+		}
+		if ( $accepted ) {
+			update_option( self::FILES_BASELINE, $old, false );
 		}
 	}
 
@@ -918,7 +1140,7 @@ class MT_Sec_Integrity {
 		}
 		if ( ! empty( $this->s['lock_installs'] ) && MT_Sec_User_Guard::has_baseline() && ! MT_Sec_User_Guard::is_authorized( get_current_user_id() ) ) {
 			echo '<div class="notice notice-warning"><p><strong>MT Security:</strong> ';
-			esc_html_e( 'Tài khoản của bạn chưa được duyệt là quản trị viên tin cậy nên KHÔNG thể cài/kích hoạt plugin, theme hay nâng quyền user. Nhờ quản trị viên chính duyệt trong MT Security → Danh sách tài khoản quản trị.', 'mt-security' );
+			esc_html_e( 'Tài khoản của bạn chưa được duyệt là quản trị viên tin cậy nên chỉ được CẬP NHẬT plugin/theme đã cài — không thể cài mới, bật/tắt/xóa plugin, đổi theme hay nâng quyền user. Nhờ quản trị viên chính duyệt trong MT Security → Danh sách tài khoản quản trị.', 'mt-security' );
 			echo '</p></div>';
 		}
 	}

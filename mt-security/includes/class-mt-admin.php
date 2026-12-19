@@ -348,7 +348,7 @@ class MT_Sec_Admin {
 				<h2 class="title" id="integrity"><?php esc_html_e( '9. Chống mã độc & cài cắm', 'mt-security' ); ?></h2>
 				<table class="form-table"><tr><td>
 					<?php
-					$this->checkbox( 'lock_installs', __( 'Chỉ admin ĐÃ DUYỆT được cài/kích hoạt plugin, theme và nâng quyền user', 'mt-security' ), __( 'Hacker tạo được admin (qua lỗ hổng) cũng không cài được plugin backdoor. Vẫn cho cập nhật plugin/theme bình thường.', 'mt-security' ) );
+					$this->checkbox( 'lock_installs', __( 'Chỉ admin ĐÃ DUYỆT được cài/kích hoạt plugin, theme và nâng quyền user', 'mt-security' ), __( 'Hacker tạo được admin (qua lỗ hổng) cũng không cài được plugin backdoor. Plugin/theme ĐÃ CÀI vẫn cập nhật bình thường với mọi quản trị viên (nút Cập nhật, cập nhật tự động, cập nhật hàng loạt); admin chưa duyệt chỉ không được cài mới, bật/tắt/xóa plugin.', 'mt-security' ) );
 					$this->checkbox( 'lock_critical_options', __( 'Khóa cấu hình quan trọng trước kẻ lạ', 'mt-security' ), __( 'Chặn khách/admin chưa duyệt sửa siteurl, home (chuyển hướng web), admin_email, default_role (tự đăng ký làm admin), danh sách plugin bật, theme.', 'mt-security' ) );
 					$this->checkbox( 'protect_uploads', __( 'Chặn chạy file PHP trong thư mục uploads', 'mt-security' ), __( 'Ghi khối bảo vệ vào wp-content/uploads/.htaccess (Apache/LiteSpeed). Với Nginx thêm: <code>location ~* /wp-content/uploads/.*\.php$ { deny all; }</code>', 'mt-security' ) );
 					$this->checkbox( 'scan_daily', __( 'Quét toàn vẹn hằng ngày & email khi phát hiện bất thường', 'mt-security' ) );
