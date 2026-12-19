@@ -1,0 +1,24 @@
+{
+    "version": "1.2.0",
+    "released": "2026-12-19 11:11:27",
+    "requires": "5.3",
+    "requires_php": "7.2",
+    "tested": "6.7",
+    "sha256": "3b6fd0090fdb054954a0b409f165e5108eb6f22c7871025f63fcee0cd69775d7",
+    "files": {
+        "includes/class-mt-2fa.php": "235b6459df5ac0ad24c0b5e0b15110d4",
+        "includes/class-mt-admin.php": "e807e8edec24b1d527ef94172b6041fc",
+        "includes/class-mt-antispam.php": "dcaf201f0a02aa71b62438c209271036",
+        "includes/class-mt-bruteforce.php": "4361cb9155f5bf95e14910ff36aac0a9",
+        "includes/class-mt-firewall.php": "5749fb4e1da8a568fc681971f008507a",
+        "includes/class-mt-hardening.php": "2709e80618994c343b06a39a07b11dda",
+        "includes/class-mt-integrity.php": "68bcad33883da6cdd9c2a36b507e9768",
+        "includes/class-mt-login-url.php": "3e3ddbf7d24d756371afb70c2ce70cbd",
+        "includes/class-mt-security.php": "4b9a956c8b2bf09a7da2a6934f7e9cda",
+        "includes/class-mt-updater.php": "4d5e14c1c6c52d30d68f404422648094",
+        "includes/class-mt-user-guard.php": "fd7b950c5bda003cce6aae4a2e96249d",
+        "mt-security.php": "db4e44b9dc215a50572cd9b04eeb0a1e",
+        "readme.txt": "156c7cbae68b5a54944dfed48e7f8048",
+        "uninstall.php": "1aa9b6b554c32af71fce8292fe6e818b"
+    }
+}

@@ -4,7 +4,7 @@ Tags: security, firewall, 2fa, anti-spam, brute force, hide login, xmlrpc
 Requires at least: 5.3
 Tested up to: 6.7
 Requires PHP: 7.2
-Stable tag: 1.1.1
+Stable tag: 1.2.0
 License: GPLv2 or later
 
 Bộ bảo mật toàn diện, nhẹ và nhanh cho WordPress.
@@ -41,6 +41,13 @@ Bộ bảo mật toàn diện, nhẹ và nhanh cho WordPress.
 * Nếu dùng Cloudflare/Proxy, bật tùy chọn "Đang dùng Cloudflare/Proxy tin cậy" để lấy đúng IP và whitelist IP của bạn.
 
 == Changelog ==
+
+= 1.2.0 =
+* Mới: **nút "Cập nhật ngay"** cho chính MT Security, giống plugin trên WordPress.org — tự kiểm tra bản mới trên GitHub, hiện ở trang Plugins, Bảng tin → Cập nhật và đầu trang MT Security (kèm nút "Kiểm tra cập nhật", popup "Xem thay đổi"); hỗ trợ bật tự động cập nhật.
+* An toàn kênh cập nhật: chỉ tải từ đúng repo GitHub qua HTTPS; gói zip phải khớp SHA-256 trong update.json, sai là hủy cập nhật, ghi nhật ký và email cảnh báo.
+* Bộ quét so từng file của chính MT Security với md5 trong update.json — phát hiện khi plugin bảo mật bị sửa / cài thêm file lạ.
+* Vẫn cập nhật được khi đang bật chế độ khẩn cấp MT_SEC_DISABLE.
+* Lưu ý: từ 1.1.x lên 1.2.0 cần tải zip thủ công một lần; từ 1.2.0 trở đi dùng nút cập nhật.
 
 = 1.1.1 =
 Bảo đảm plugin/theme đã cài luôn cập nhật được khi bật "Chống mã độc & cài cắm".

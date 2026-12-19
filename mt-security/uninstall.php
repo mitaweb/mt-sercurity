@@ -20,6 +20,7 @@ delete_option( 'mt_sec_scan_report' );
 delete_option( 'mt_sec_scan_mailed' );
 delete_option( 'mt_sec_file_baseline' );
 delete_option( 'mt_sec_dropin_window' );
+delete_site_transient( 'mt_sec_update_manifest' );
 wp_clear_scheduled_hook( 'mt_sec_daily_scan' );
 
 // Gỡ khối chặn PHP trong uploads/.htaccess.

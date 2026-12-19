@@ -36,6 +36,18 @@ class MT_Sec_Admin {
 		add_action( 'admin_init', array( $this, 'register_settings' ) );
 		add_filter( 'plugin_action_links_' . MT_SEC_BASENAME, array( $this, 'action_links' ) );
 		add_action( 'update_option_' . MT_SEC_OPTION, array( $this, 'on_save' ), 10, 2 );
+		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue' ) );
+	}
+
+	/**
+	 * Popup "Xem thay đổi" (thickbox) chỉ trên trang MT Security.
+	 *
+	 * @param string $hook Trang hiện tại.
+	 */
+	public function enqueue( $hook ) {
+		if ( 'toplevel_page_mt-security' === $hook ) {
+			add_thickbox();
+		}
 	}
 
 	/**
@@ -214,6 +226,8 @@ class MT_Sec_Admin {
 		<div class="wrap mt-sec-wrap">
 			<h1><span class="dashicons dashicons-shield-alt"></span> MT Security</h1>
 
+			<?php $this->render_update_box(); ?>
+
 			<div class="mt-sec-stats" style="display:flex;gap:16px;margin:16px 0;">
 				<div class="mt-sec-card" style="background:#fff;border:1px solid #ddd;padding:12px 18px;border-radius:8px;">
 					<div style="font-size:24px;font-weight:700;"><?php echo esc_html( number_format_i18n( $fw_blocked ) ); ?></div>
@@ -362,6 +376,46 @@ class MT_Sec_Admin {
 			<?php $this->render_integrity_report(); ?>
 			<?php $this->render_activity_log(); ?>
 			<?php $this->render_admin_report(); ?>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Hộp cập nhật MT Security: phiên bản, nút "Kiểm tra cập nhật" / "Cập nhật ngay".
+	 */
+	private function render_update_box() {
+		if ( ! current_user_can( 'update_plugins' ) ) {
+			return;
+		}
+		require_once MT_SEC_DIR . 'includes/class-mt-updater.php';
+		$m      = MT_Sec_Updater::manifest();
+		$latest = $m ? $m['version'] : '';
+		$newer  = $latest && version_compare( $latest, MT_SEC_VERSION, '>' );
+		?>
+		<div class="mt-sec-update" style="background:#fff;border:1px solid <?php echo $newer ? '#d63638' : '#ddd'; ?>;border-left-width:4px;padding:10px 16px;border-radius:6px;margin:12px 0;display:flex;flex-wrap:wrap;align-items:center;gap:12px;max-width:960px;">
+			<div style="flex:1;min-width:260px;">
+				<strong><?php esc_html_e( 'Phiên bản đang dùng:', 'mt-security' ); ?></strong> <?php echo esc_html( MT_SEC_VERSION ); ?>
+				&nbsp;·&nbsp;
+				<strong><?php esc_html_e( 'Mới nhất:', 'mt-security' ); ?></strong>
+				<?php echo $latest ? esc_html( $latest ) : esc_html__( '(chưa kiểm tra được)', 'mt-security' ); ?>
+				<?php if ( $newer ) : ?>
+					<br><span style="color:#d63638;font-weight:600;"><?php esc_html_e( 'Có bản cập nhật mới!', 'mt-security' ); ?></span>
+					<a href="<?php echo esc_url( self_admin_url( 'plugin-install.php?tab=plugin-information&plugin=' . MT_Sec_Updater::SLUG . '&section=changelog&TB_iframe=true&width=772&height=600' ) ); ?>" class="thickbox open-plugin-details-modal"><?php esc_html_e( 'Xem thay đổi', 'mt-security' ); ?></a>
+				<?php elseif ( $latest ) : ?>
+					<br><span style="color:#227a22;">✔ <?php esc_html_e( 'Bạn đang dùng bản mới nhất.', 'mt-security' ); ?></span>
+				<?php endif; ?>
+				<?php if ( isset( $_GET['mt_sec_checked'] ) ) : // phpcs:ignore ?>
+					<br><span class="description"><?php esc_html_e( 'Đã kiểm tra lại với GitHub.', 'mt-security' ); ?></span>
+				<?php endif; ?>
+			</div>
+			<?php if ( $newer ) : ?>
+				<a class="button button-primary" href="<?php echo esc_url( wp_nonce_url( self_admin_url( 'update.php?action=upgrade-plugin&plugin=' . rawurlencode( MT_SEC_BASENAME ) ), 'upgrade-plugin_' . MT_SEC_BASENAME ) ); ?>"><?php printf( esc_html__( 'Cập nhật ngay lên %s', 'mt-security' ), esc_html( $latest ) ); ?></a>
+			<?php endif; ?>
+			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="margin:0;">
+				<input type="hidden" name="action" value="mt_sec_check_update">
+				<?php wp_nonce_field( 'mt_sec_check_update' ); ?>
+				<?php submit_button( __( 'Kiểm tra cập nhật', 'mt-security' ), 'secondary', 'submit', false ); ?>
+			</form>
 		</div>
 		<?php
 	}

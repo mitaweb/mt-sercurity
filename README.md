@@ -35,6 +35,18 @@ git clone https://github.com/mitaweb/mt-sercurity.git
 # copy thư mục mt-security/ vào wp-content/plugins/
 ```
 
+## Cập nhật
+
+Từ bản **1.2.0**, MT Security tự kiểm tra bản mới trên GitHub và hiện nút **"Cập nhật ngay"** (trang Plugins, Bảng tin → Cập nhật, và đầu trang MT Security). Gói tải về phải khớp mã SHA-256 trong `update.json`, nếu không sẽ bị từ chối.
+
+> Từ 1.1.x lên 1.2.0: tải `mt-security.zip` thủ công một lần (Plugins → Add New → Upload → *Replace current with uploaded*).
+
+### Phát hành bản mới (cho người bảo trì)
+
+1. Tăng `Version` và `MT_SEC_VERSION` trong `mt-security/mt-security.php`, `Stable tag` và changelog trong `mt-security/readme.txt`.
+2. Chạy `php build-release.php` — tạo lại `mt-security.zip` và `update.json` (phiên bản, SHA-256, md5 từng file).
+3. Commit cả hai file rồi đẩy lên `main`. Các site sẽ thấy bản mới trong vòng ~6–12 giờ, hoặc ngay khi bấm "Kiểm tra cập nhật".
+
 ## ⚠️ Lưu ý quan trọng
 
 - **Đổi đường dẫn đăng nhập**: ghi nhớ slug mới **trước khi đăng xuất**.

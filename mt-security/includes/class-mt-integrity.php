@@ -491,6 +491,7 @@ class MT_Sec_Integrity {
 			'action_blocked'   => __( 'ĐÃ CHẶN bật/tắt/xóa plugin bởi admin chưa duyệt', 'mt-security' ),
 			'admin_blocked'    => __( 'ĐÃ CHẶN tạo/nâng quyền admin trái phép', 'mt-security' ),
 			'scan_issues'      => __( 'Quét phát hiện dấu hiệu mã độc', 'mt-security' ),
+			'update_rejected'  => __( 'ĐÃ HỦY cập nhật MT Security: gói không khớp SHA-256', 'mt-security' ),
 		);
 	}
 
@@ -816,6 +817,10 @@ class MT_Sec_Integrity {
 		$done   = 0;
 		foreach ( $active as $file ) {
 			$slug = dirname( $file );
+			if ( MT_SEC_BASENAME === $file ) {
+				$this->scan_self( $report );
+				continue;
+			}
 			if ( '.' === $slug || empty( $all[ $file ]['Version'] ) || $done >= 40 ) {
 				continue;
 			}
@@ -851,6 +856,35 @@ class MT_Sec_Integrity {
 				if ( ! isset( $data['files'][ $rel ] ) ) {
 					$report['plugin_unknown'][] = $slug . '/' . $rel;
 				}
+			}
+		}
+	}
+
+	/**
+	 * So file của chính MT Security với md5 trong update.json trên GitHub
+	 * (hacker hay sửa / vô hiệu plugin bảo mật trước tiên).
+	 *
+	 * @param array $report Báo cáo.
+	 */
+	private function scan_self( &$report ) {
+		require_once MT_SEC_DIR . 'includes/class-mt-updater.php';
+		$sums = MT_Sec_Updater::own_checksums();
+		if ( ! $sums ) {
+			$report['plugin_nochecks'][] = dirname( MT_SEC_BASENAME );
+			return;
+		}
+		$base = untrailingslashit( MT_SEC_DIR );
+		$slug = dirname( MT_SEC_BASENAME );
+		foreach ( $sums as $rel => $md5 ) {
+			$path = $base . '/' . $rel;
+			if ( file_exists( $path ) && md5_file( $path ) !== $md5 ) {
+				$report['plugin_modified'][] = $slug . '/' . $rel;
+			}
+		}
+		foreach ( self::list_php( $base, 500 ) as $abs ) {
+			$rel = self::rel( $abs, $base );
+			if ( ! isset( $sums[ $rel ] ) ) {
+				$report['plugin_unknown'][] = $slug . '/' . $rel;
 			}
 		}
 	}

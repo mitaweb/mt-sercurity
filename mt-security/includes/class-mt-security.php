@@ -122,6 +122,13 @@ final class MT_Security {
 			( new MT_Sec_Integrity( $this->settings ) )->run();
 		}
 
+		// Tự cập nhật từ GitHub (nút "Cập nhật ngay"). Chỉ cần trong admin, cron (WP kiểm tra
+		// cập nhật định kỳ) và WP-CLI -> không nạp ở front-end.
+		if ( is_admin() || wp_doing_cron() || ( defined( 'WP_CLI' ) && WP_CLI ) ) {
+			require_once MT_SEC_DIR . 'includes/class-mt-updater.php';
+			( new MT_Sec_Updater() )->run();
+		}
+
 		// Trang quản trị chỉ nạp trong admin -> không ảnh hưởng tốc độ front-end.
 		if ( is_admin() ) {
 			require_once MT_SEC_DIR . 'includes/class-mt-admin.php';
@@ -133,6 +140,9 @@ final class MT_Security {
 	 * Chỉ nạp trang quản trị (dùng ở chế độ khẩn cấp).
 	 */
 	public function load_admin_only() {
+		// Vẫn cho cập nhật plugin khi đang ở chế độ khẩn cấp (có thể bản mới sửa đúng lỗi khiến bị khóa).
+		require_once MT_SEC_DIR . 'includes/class-mt-updater.php';
+		( new MT_Sec_Updater() )->run();
 		require_once MT_SEC_DIR . 'includes/class-mt-admin.php';
 		( new MT_Sec_Admin( $this->settings ) )->run();
 	}
