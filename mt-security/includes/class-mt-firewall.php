@@ -61,6 +61,12 @@ class MT_Sec_Firewall {
 			$this->block( 'sensitive_file' );
 		}
 
+		// 3) Chặn upload file thực thi (webshell) — lỗ hổng upload tùy ý là con đường hack
+		//    phổ biến nhất 2025–2026 (Ninja Forms File Upload, WPvivid, Bricksforge...).
+		if ( ! empty( $this->s['fw_block_uploads'] ) && ! empty( $_FILES ) && $this->bad_upload( $_FILES ) ) {
+			$this->block( 'bad_upload' );
+		}
+
 		// Nếu không có query string và không có POST -> request sạch, dừng sớm.
 		$has_payload = ( '' !== $qs ) || ! empty( $_POST );
 		if ( ! $has_payload ) {
@@ -87,10 +93,11 @@ class MT_Sec_Firewall {
 		$skip     = array( 'pwd', 'pass', 'pass1', 'pass2', 'user_pass', 'password' );
 		$haystack = $qs;
 		if ( ! empty( $_POST ) ) {
-			$haystack .= ' ' . $this->flatten( array_diff_key( $_POST, array_flip( $skip ) ) );
+			// WP đã addslashes() vào $_POST/$_GET (wp_magic_quotes) -> gỡ ra để mẫu khớp đúng payload gốc.
+			$haystack .= ' ' . $this->flatten( wp_unslash( array_diff_key( $_POST, array_flip( $skip ) ) ) );
 		}
 		if ( ! empty( $_GET ) ) {
-			$haystack .= ' ' . $this->flatten( $_GET );
+			$haystack .= ' ' . $this->flatten( wp_unslash( $_GET ) );
 		}
 		$haystack = strtolower( $haystack );
 
@@ -100,6 +107,94 @@ class MT_Sec_Firewall {
 		if ( ! empty( $this->s['fw_block_xss'] ) && $this->match_xss( $haystack ) ) {
 			$this->block( 'xss_lfi' );
 		}
+		if ( ! empty( $this->s['fw_block_rce'] ) && $this->match_rce( $haystack ) ) {
+			$this->block( 'rce' );
+		}
+	}
+
+	/**
+	 * Dấu hiệu thực thi mã từ xa / PHP Object Injection / tải mã độc.
+	 *
+	 * @param string $h Haystack đã lowercase.
+	 * @return bool
+	 */
+	private function match_rce( $h ) {
+		$patterns = array(
+			'/\bo:\d+:"[a-z_\\\\][a-z0-9_\\\\]*":\d+:\{/i',                     // PHP Object Injection (serialize).
+			'/\b(eval|assert|system|exec|shell_exec|passthru|popen|proc_open|pcntl_exec)\(\s*[\'"$`]/i', // Gọi hàm với tham số (tránh chặn nhầm "system (OS)").
+			'/\$_(get|post|request|cookie|server)\s*\[/i',                                  // Mã PHP đọc biến người dùng.
+			'/\b(file_put_contents|fwrite|move_uploaded_file)\s*\(.{0,200}\.ph(p\d?|tml|ar)/i',
+			'/(phar|expect|zip|glob|data):\/\//i',                                     // Wrapper nguy hiểm.
+			'/<\?(php|=)/i',                                                           // Chèn mã PHP.
+			'/\b(wget|curl)\s+(-[a-z]+\s+)*https?:\/\/.{0,200}\|\s*(ba)?sh/i',          // Tải & chạy script.
+			'/`[^`]{0,100}(wget|curl|bash|nc|python)\b/i',
+		);
+		foreach ( $patterns as $p ) {
+			if ( preg_match( $p, $h ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * File upload nguy hiểm: đuôi thực thi (kể cả đuôi kép shell.php.jpg), file cấu hình
+	 * máy chủ (.htaccess, .user.ini), hoặc nội dung chứa mã PHP ngụy trang ảnh.
+	 *
+	 * @param array $files $_FILES.
+	 * @return bool
+	 */
+	private function bad_upload( $files ) {
+		$names = array();
+		$tmps  = array();
+		array_walk_recursive(
+			$files,
+			function ( $v, $k ) use ( &$names, &$tmps ) {
+				if ( 'name' === $k ) {
+					$names[] = (string) $v;
+				} elseif ( 'tmp_name' === $k ) {
+					$tmps[] = (string) $v;
+				}
+			}
+		);
+		// array_walk_recursive với $_FILES dạng mảng (name[]) trả khóa số -> lấy thêm theo cấu trúc.
+		foreach ( $files as $f ) {
+			if ( isset( $f['name'] ) && is_array( $f['name'] ) ) {
+				array_walk_recursive( $f['name'], function ( $v ) use ( &$names ) { $names[] = (string) $v; } );
+				array_walk_recursive( $f['tmp_name'], function ( $v ) use ( &$tmps ) { $tmps[] = (string) $v; } );
+			}
+		}
+
+		foreach ( $names as $n ) {
+			$n = strtolower( trim( $n ) );
+			if ( '' === $n ) {
+				continue;
+			}
+			if ( preg_match( '/\.(php[0-9]?|phtml|phar|pht|phps|pgif|shtml|cgi|pl|asp|aspx|jsp|sh)(\.|$|\s|::)/', $n )
+				|| preg_match( '/^\.(htaccess|htpasswd|user\.ini)$|(^|\/)\.user\.ini$|php\.ini$/', $n ) ) {
+				return true;
+			}
+		}
+
+		// Soi nội dung (giới hạn 512KB đầu) – bỏ qua file nén vì nội dung đã mã hóa.
+		foreach ( $tmps as $t ) {
+			if ( '' === $t || ! is_uploaded_file( $t ) ) {
+				continue;
+			}
+			$fh = @fopen( $t, 'rb' ); // phpcs:ignore
+			if ( ! $fh ) {
+				continue;
+			}
+			$head = (string) fread( $fh, 524288 );
+			fclose( $fh );
+			if ( "PK\x03\x04" === substr( $head, 0, 4 ) || "\x1f\x8b" === substr( $head, 0, 2 ) ) {
+				continue; // zip / gzip (cài plugin, import...).
+			}
+			if ( preg_match( '/<\?php|<\?=|<script\s+language\s*=\s*["\']?php/i', $head ) ) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**

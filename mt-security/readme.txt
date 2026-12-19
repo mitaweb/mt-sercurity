@@ -1,10 +1,10 @@
 === MT Security ===
 Contributors: MT
 Tags: security, firewall, 2fa, anti-spam, brute force, hide login, xmlrpc
-Requires at least: 5.0
+Requires at least: 5.3
 Tested up to: 6.7
 Requires PHP: 7.2
-Stable tag: 1.0.0
+Stable tag: 1.1.0
 License: GPLv2 or later
 
 Bộ bảo mật toàn diện, nhẹ và nhanh cho WordPress.
@@ -18,6 +18,7 @@ Bộ bảo mật toàn diện, nhẹ và nhanh cho WordPress.
 5. **Gia cố hệ thống** – Ẩn version WP, tắt XML-RPC & Pingback, gỡ X-Pingback, chặn dò username, ẩn user REST API, cấm sửa file, chặn readme/license.
 6. **Chống spam bình luận** – Honeypot, kiểm tra thời gian gửi, giới hạn số link, lọc từ khóa. Không gọi dịch vụ ngoài.
 7. **Bảo vệ tài khoản (User Guard)** – Chặn tạo tài khoản mới (tắt đăng ký công khai), phát hiện **tài khoản quản trị ẩn** do malware tạo (dò thẳng trong DB), cảnh báo email khi có admin mới, và tùy chọn tự hạ quyền admin lạ.
+8. **Chống mã độc & cài cắm** – Dựa trên các chiến dịch hack WordPress 2025–2026: chỉ admin đã duyệt mới cài/kích hoạt plugin, theme, nâng quyền user; khóa siteurl/home/admin_email/default_role/plugin đang bật trước kẻ lạ; chặn chạy PHP trong uploads; quét hằng ngày (file lõi & plugin so checksum WordPress.org, webshell trong uploads, backdoor trong mu-plugins, plugin tự ẩn) và email cảnh báo; nhật ký cài đặt/cập nhật.
 
 == Tối ưu tốc độ ==
 
@@ -40,6 +41,19 @@ Bộ bảo mật toàn diện, nhẹ và nhanh cho WordPress.
 * Nếu dùng Cloudflare/Proxy, bật tùy chọn "Đang dùng Cloudflare/Proxy tin cậy" để lấy đúng IP và whitelist IP của bạn.
 
 == Changelog ==
+
+= 1.1.0 =
+Chống các kiểu hack WordPress phổ biến 2025–2026 (lỗ hổng upload file tùy ý, cài plugin tùy ý, leo thang đặc quyền, backdoor trong mu-plugins, plugin giả tự ẩn, bản cập nhật bị chèn mã).
+* Mới – module **Chống mã độc & cài cắm**:
+  * Chỉ admin ĐÃ DUYỆT mới được cài/upload/kích hoạt/xóa plugin & theme, tạo/sửa/nâng quyền user. Admin do hacker tạo không cài được backdoor, không sửa được tài khoản chủ site. Cập nhật plugin/theme vẫn bình thường.
+  * Khóa cấu hình quan trọng: khách/admin chưa duyệt không sửa được siteurl, home, admin_email, default_role, users_can_register, danh sách plugin bật, theme, và chính cấu hình MT Security. default_role không bao giờ là administrator.
+  * Tự ghi khối chặn chạy PHP vào wp-content/uploads/.htaccess (Apache/LiteSpeed); hướng dẫn cấu hình Nginx.
+  * Quét toàn vẹn hằng ngày + nút "Quét ngay": file lõi WordPress & plugin so với checksum WordPress.org, file PHP lạ trong wp-admin/wp-includes/plugin, file PHP trong uploads, file mới/bị sửa trong mu-plugins & drop-in, plugin đang chạy nhưng bị giấu khỏi trang Plugins, cấu hình nguy hiểm. Email khi phát hiện vấn đề mới. Tự quét lại 10 phút sau mỗi lần cài/cập nhật.
+  * Nhật ký cài đặt / cập nhật / kích hoạt / đổi theme / thay đổi bị chặn; email khi cài plugin mới, kích hoạt plugin, đổi theme hoặc MT Security bị tắt.
+* Tường lửa: chặn upload webshell (.php/.phtml/.phar, đuôi kép shell.php.jpg, .htaccess, .user.ini, ảnh giả chứa mã PHP); chặn RCE & PHP Object Injection; quét trên dữ liệu đã bỏ dấu \ của WordPress (trước đây payload POST có dấu nháy có thể lọt).
+* Bảo vệ tài khoản: admin được tạo/nâng quyền bởi khách, user thường hoặc admin chưa duyệt bị hạ về Subscriber ngay (bật mặc định); bắt cả trường hợp ghi thẳng usermeta wp_capabilities.
+* Sửa lỗ hổng: admin chưa duyệt không còn tự "Duyệt" mình hay xóa admin thật được nữa.
+* Yêu cầu WordPress 5.3+.
 
 = 1.0.4 =
 * Thêm cảnh báo đỏ trên toàn trang admin khi chế độ khẩn cấp (MT_SEC_DISABLE trong wp-config.php) đang bật — tránh nhầm tưởng plugin đang bảo vệ trong khi mọi tính năng đã tắt.

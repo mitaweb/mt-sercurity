@@ -55,8 +55,67 @@ class MT_Sec_User_Guard {
 	public static function seed_baseline() {
 		if ( false === get_option( self::AUTHORIZED_OPTION, false ) ) {
 			$guard = new self( array() );
-			update_option( self::AUTHORIZED_OPTION, $guard->real_admin_ids(), false );
+			self::save_authorized( $guard->real_admin_ids() );
 		}
+	}
+
+	/**
+	 * Cache danh sách admin đã duyệt trong request.
+	 *
+	 * @var int[]|null
+	 */
+	private static $authorized_cache = null;
+
+	/**
+	 * User đã xử lý trong request (tránh cảnh báo trùng).
+	 *
+	 * @var array
+	 */
+	private static $handled = array();
+
+	/**
+	 * Danh sách ID admin đã duyệt (false nếu chưa có baseline).
+	 *
+	 * @return int[]|false
+	 */
+	public static function authorized_ids() {
+		if ( null === self::$authorized_cache ) {
+			$list                   = get_option( self::AUTHORIZED_OPTION, false );
+			self::$authorized_cache = is_array( $list ) ? array_map( 'intval', $list ) : false;
+		}
+		return self::$authorized_cache;
+	}
+
+	/**
+	 * Đã có baseline admin hợp lệ (không rỗng) chưa.
+	 *
+	 * @return bool
+	 */
+	public static function has_baseline() {
+		$ids = self::authorized_ids();
+		return is_array( $ids ) && ! empty( $ids );
+	}
+
+	/**
+	 * User có phải admin đã được duyệt không.
+	 *
+	 * @param int $uid User ID.
+	 * @return bool
+	 */
+	public static function is_authorized( $uid ) {
+		$ids = self::authorized_ids();
+		return $uid > 0 && is_array( $ids ) && in_array( (int) $uid, $ids, true );
+	}
+
+	/**
+	 * Cập nhật danh sách duyệt (và cache).
+	 *
+	 * @param int[] $ids Danh sách.
+	 */
+	private static function save_authorized( $ids ) {
+		$ids                    = array_values( array_unique( array_map( 'intval', $ids ) ) );
+		self::$authorized_cache = $ids;
+		update_option( self::AUTHORIZED_OPTION, $ids, false );
 	}
 
 	/**
@@ -98,6 +157,9 @@ class MT_Sec_User_Guard {
 		if ( ! empty( $this->s['guard_admins'] ) ) {
 			add_action( 'user_register', array( $this, 'on_user_register' ), 10, 1 );
 			add_action( 'set_user_role', array( $this, 'on_set_role' ), 10, 3 );
+			// Bắt cả trường hợp exploit ghi thẳng usermeta wp_capabilities (bỏ qua set_role).
+			add_action( 'added_user_meta', array( $this, 'on_caps_meta' ), 10, 4 );
+			add_action( 'updated_user_meta', array( $this, 'on_caps_meta' ), 10, 4 );
 
 			// Xử lý thao tác trong admin (duyệt / gỡ quyền / xóa).
 			if ( is_admin() ) {
@@ -169,37 +231,93 @@ class MT_Sec_User_Guard {
 	}
 
 	/**
+	 * Usermeta quyền thay đổi trực tiếp.
+	 *
+	 * @param int    $meta_id    Meta ID.
+	 * @param int    $user_id    User ID.
+	 * @param string $meta_key   Khóa.
+	 * @param mixed  $meta_value Giá trị.
+	 */
+	public function on_caps_meta( $meta_id, $user_id, $meta_key, $meta_value ) {
+		global $wpdb;
+		if ( $wpdb->prefix . 'capabilities' !== $meta_key || ! is_array( $meta_value ) || empty( $meta_value['administrator'] ) ) {
+			return;
+		}
+		// Đường set_role() bình thường đã có hook set_user_role xử lý ngay sau đó; ở đây chỉ
+		// hoãn tới cuối request để bắt trường hợp ghi thẳng meta (không xử lý lồng trong set_role).
+		$uid = (int) $user_id;
+		if ( empty( $this->deferred ) ) {
+			add_action( 'shutdown', array( $this, 'check_deferred' ), 0 );
+		}
+		$this->deferred[ $uid ] = $uid;
+	}
+
+	/**
+	 * User chờ kiểm tra cuối request.
+	 *
+	 * @var int[]
+	 */
+	private $deferred = array();
+
+	/**
+	 * Kiểm tra các user bị sửa meta quyền trực tiếp.
+	 */
+	public function check_deferred() {
+		foreach ( $this->deferred as $uid ) {
+			clean_user_cache( $uid );
+			$this->guard_user( $uid, 'elevated' );
+		}
+		$this->deferred = array();
+	}
+
+	/**
 	 * Kiểm tra một user: nếu là admin lạ -> cảnh báo (và chặn nếu bật).
+	 *
+	 * Admin mới do KHÁCH / user thường / admin chưa duyệt tạo ra gần như chắc chắn là
+	 * do khai thác lỗ hổng (leo thang đặc quyền) -> hạ quyền ngay nếu bật block_anon_admins.
 	 *
 	 * @param int    $user_id User ID.
 	 * @param string $context Ngữ cảnh.
 	 */
 	private function guard_user( $user_id, $context ) {
+		$user_id = (int) $user_id;
+		if ( isset( self::$handled[ $user_id ] ) ) {
+			return;
+		}
 		$user = get_userdata( $user_id );
 		if ( ! $user || ! in_array( 'administrator', (array) $user->roles, true ) ) {
 			return;
 		}
 
-		$authorized = get_option( $this->authorized_option, false );
 		// Lazy-init baseline nếu thiếu (vd cập nhật ghi đè file mà không kích hoạt lại).
-		if ( false === $authorized ) {
+		if ( false === self::authorized_ids() ) {
 			self::seed_baseline();
 			return; // Lần đầu: coi toàn bộ admin hiện tại là hợp lệ.
 		}
-		if ( in_array( (int) $user_id, array_map( 'intval', (array) $authorized ), true ) ) {
+		if ( self::is_authorized( $user_id ) ) {
 			return; // Admin đã được duyệt.
 		}
+		self::$handled[ $user_id ] = true;
+
+		$is_cli      = defined( 'WP_CLI' ) && WP_CLI;
+		$by_owner    = $is_cli || ( self::has_baseline() && self::is_authorized( get_current_user_id() ) );
+		$hard_block  = ! empty( $this->s['block_new_admins'] );
+		$anon_block  = ! empty( $this->s['block_anon_admins'] ) && ! $by_owner && self::has_baseline();
+		$will_demote = $hard_block || $anon_block;
 
 		// Admin lạ -> xóa cache cảnh báo để tính lại, rồi gửi cảnh báo.
 		delete_transient( self::ALERT_TRANSIENT );
-		$this->alert_rogue_admin( $user, $context );
+		$this->alert_rogue_admin( $user, $context, $will_demote, $anon_block && ! $hard_block );
 
-		// Nếu bật chặn cứng -> hạ quyền ngay, chờ chủ site duyệt thủ công.
-		if ( ! empty( $this->s['block_new_admins'] ) ) {
+		if ( $will_demote ) {
 			$obj = new WP_User( $user_id );
 			$obj->set_role( 'subscriber' );
 			$count = (int) get_option( 'mt_sec_blocked_admins', 0 );
 			update_option( 'mt_sec_blocked_admins', $count + 1, false );
+
+			if ( $anon_block && class_exists( 'MT_Sec_Integrity' ) ) {
+				( new MT_Sec_Integrity( $this->s ) )->log( 'admin_blocked', $user->user_login . ' (' . $context . ')' );
+			}
 		}
 	}
 
@@ -208,12 +326,13 @@ class MT_Sec_User_Guard {
 	 *
 	 * @param WP_User $user    User.
 	 * @param string  $context Ngữ cảnh.
+	 * @param bool    $blocked Đã hạ quyền.
+	 * @param bool    $exploit Do kẻ lạ tạo (nghi khai thác lỗ hổng).
 	 */
-	private function alert_rogue_admin( $user, $context ) {
+	private function alert_rogue_admin( $user, $context, $blocked, $exploit = false ) {
 		$to      = ! empty( $this->s['guard_alert_email'] ) ? $this->s['guard_alert_email'] : get_option( 'admin_email' );
 		$site    = wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES );
 		$actor   = is_user_logged_in() ? wp_get_current_user()->user_login : __( '(không rõ / không đăng nhập)', 'mt-security' );
-		$blocked = ! empty( $this->s['block_new_admins'] );
 
 		$subject = sprintf( __( '[%s] CẢNH BÁO: Tài khoản quản trị mới', 'mt-security' ), $site );
 		$lines   = array(
@@ -223,6 +342,7 @@ class MT_Sec_User_Guard {
 			sprintf( __( 'Email:     %s', 'mt-security' ), $user->user_email ),
 			sprintf( __( 'Người tạo: %s', 'mt-security' ), $actor ),
 			sprintf( __( 'IP:        %s', 'mt-security' ), MT_Security::get_ip( ! empty( $this->s['fw_trust_proxy'] ) ) ),
+			$exploit ? __( '!! Tài khoản được tạo/nâng quyền bởi người KHÔNG phải admin đã duyệt — rất có thể hacker đang khai thác lỗ hổng plugin. Hãy cập nhật toàn bộ plugin và đổi mật khẩu.', 'mt-security' ) : '',
 			'',
 			$blocked
 				? __( '>> Tài khoản này ĐÃ BỊ HẠ QUYỀN tự động. Vào MT Security để duyệt nếu là của bạn.', 'mt-security' )
@@ -291,6 +411,10 @@ class MT_Sec_User_Guard {
 		if ( ! current_user_can( 'manage_options' ) ) {
 			return;
 		}
+		// Admin chưa duyệt (vd do hacker tạo) KHÔNG được tự duyệt mình hay xóa admin thật.
+		if ( self::has_baseline() && ! self::is_authorized( get_current_user_id() ) ) {
+			wp_die( esc_html__( 'Chỉ quản trị viên đã được duyệt mới thực hiện được thao tác này.', 'mt-security' ), 403 );
+		}
 		$action = sanitize_key( $_GET['mt_sec_ug'] );
 		$uid    = (int) $_GET['uid'];
 
@@ -301,7 +425,7 @@ class MT_Sec_User_Guard {
 		if ( 'authorize' === $action ) {
 			if ( ! in_array( $uid, $authorized, true ) ) {
 				$authorized[] = $uid;
-				update_option( $this->authorized_option, $authorized, false );
+				self::save_authorized( $authorized );
 			}
 			// Nếu đã bị hạ quyền trước đó thì khôi phục lại admin.
 			$u = get_userdata( $uid );
@@ -312,15 +436,13 @@ class MT_Sec_User_Guard {
 			// Không tự gỡ quyền chính mình để tránh mất quyền.
 			if ( $uid !== get_current_user_id() ) {
 				( new WP_User( $uid ) )->set_role( 'subscriber' );
-				$authorized = array_values( array_diff( $authorized, array( $uid ) ) );
-				update_option( $this->authorized_option, $authorized, false );
+				self::save_authorized( array_diff( $authorized, array( $uid ) ) );
 			}
 		} elseif ( 'delete' === $action ) {
 			if ( $uid !== get_current_user_id() ) {
 				require_once ABSPATH . 'wp-admin/includes/user.php';
 				wp_delete_user( $uid );
-				$authorized = array_values( array_diff( $authorized, array( $uid ) ) );
-				update_option( $this->authorized_option, $authorized, false );
+				self::save_authorized( array_diff( $authorized, array( $uid ) ) );
 			}
 		}
 

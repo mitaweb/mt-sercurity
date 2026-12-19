@@ -15,6 +15,21 @@ delete_option( 'mt_sec_bf_locks' );
 delete_option( 'mt_sec_blocked_regs' );
 delete_option( 'mt_sec_blocked_admins' );
 delete_option( 'mt_sec_authorized_admins' );
+delete_option( 'mt_sec_activity_log' );
+delete_option( 'mt_sec_scan_report' );
+delete_option( 'mt_sec_scan_mailed' );
+delete_option( 'mt_sec_file_baseline' );
+wp_clear_scheduled_hook( 'mt_sec_daily_scan' );
+
+// Gỡ khối chặn PHP trong uploads/.htaccess.
+if ( ! defined( 'MT_SEC_DIR' ) ) {
+	define( 'MT_SEC_DIR', plugin_dir_path( __FILE__ ) );
+}
+if ( ! defined( 'MT_SEC_OPTION' ) ) {
+	define( 'MT_SEC_OPTION', 'mt_security_settings' );
+}
+require_once MT_SEC_DIR . 'includes/class-mt-integrity.php';
+MT_Sec_Integrity::unprotect_uploads_dir();
 
 global $wpdb;
 

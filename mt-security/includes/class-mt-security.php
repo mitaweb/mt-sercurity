@@ -116,6 +116,12 @@ final class MT_Security {
 			( new MT_Sec_User_Guard( $this->settings ) )->run();
 		}
 
+		// Chống mã độc & cài cắm: khóa cài plugin/theme, khóa option quan trọng, quét toàn vẹn.
+		if ( $this->enabled( 'integrity' ) ) {
+			require_once MT_SEC_DIR . 'includes/class-mt-integrity.php';
+			( new MT_Sec_Integrity( $this->settings ) )->run();
+		}
+
 		// Trang quản trị chỉ nạp trong admin -> không ảnh hưởng tốc độ front-end.
 		if ( is_admin() ) {
 			require_once MT_SEC_DIR . 'includes/class-mt-admin.php';
@@ -165,6 +171,7 @@ final class MT_Security {
 			'custom_login'          => 0, // Mặc định TẮT để tránh người dùng tự khóa mình; bật trong cài đặt.
 			'two_factor'            => 0, // Mặc định TẮT; bật khi đã cấu hình email gửi được.
 			'user_guard'            => 1,
+			'integrity'             => 1,
 
 			// Gia cố.
 			'hide_wp_version'       => 1,
@@ -200,6 +207,7 @@ final class MT_Security {
 			'block_registration'    => 1,
 			'guard_admins'          => 1,
 			'block_new_admins'      => 0,    // Chặn cứng: hạ quyền admin lạ ngay lập tức.
+			'block_anon_admins'     => 1,    // Hạ quyền admin do khách/user thường/admin chưa duyệt tạo (chống leo thang đặc quyền).
 			'guard_alert_email'     => '',   // Rỗng = dùng admin_email.
 
 			// Tường lửa.
@@ -207,8 +215,17 @@ final class MT_Security {
 			'fw_block_sqli'         => 1,
 			'fw_block_xss'          => 1,
 			'fw_protect_files'      => 1,
+			'fw_block_uploads'      => 1,    // Chặn upload file thực thi / webshell.
+			'fw_block_rce'          => 1,    // Chặn RCE / PHP Object Injection.
 			'fw_trust_proxy'        => 0,    // Bật nếu dùng Cloudflare/Proxy đáng tin.
 			'fw_whitelist_ips'      => '',   // Danh sách IP tin cậy, mỗi dòng 1 IP.
+
+			// Chống mã độc & cài cắm.
+			'lock_installs'         => 1,    // Chỉ admin đã duyệt được cài/kích hoạt plugin, theme, nâng quyền user.
+			'lock_critical_options' => 1,    // Kẻ lạ không sửa được siteurl, home, admin_email, default_role...
+			'protect_uploads'       => 1,    // Chặn chạy PHP trong wp-content/uploads.
+			'scan_daily'            => 1,    // Quét toàn vẹn hằng ngày + email.
+			'scan_plugins'          => 1,    // So checksum plugin với WordPress.org.
 		);
 	}
 
@@ -281,7 +298,15 @@ final class MT_Security {
 		MT_Sec_User_Guard::restore_admin_user_caps();
 
 		// Nạp module login url để đăng ký rewrite rồi flush.
-		$settings = get_option( MT_SEC_OPTION, self::default_settings() );
+		$settings = wp_parse_args( (array) get_option( MT_SEC_OPTION, array() ), self::default_settings() );
+
+		// Chống mã độc: chặn PHP trong uploads + lịch quét hằng ngày.
+		require_once MT_SEC_DIR . 'includes/class-mt-integrity.php';
+		if ( ! empty( $settings['integrity'] ) && ! empty( $settings['protect_uploads'] ) ) {
+			MT_Sec_Integrity::protect_uploads_dir();
+		}
+		MT_Sec_Integrity::sync_schedule( $settings );
+
 		if ( ! empty( $settings['custom_login'] ) ) {
 			require_once MT_SEC_DIR . 'includes/class-mt-login-url.php';
 			( new MT_Sec_Login_Url( $settings ) )->run();
@@ -293,6 +318,7 @@ final class MT_Security {
 	 * Hủy kích hoạt plugin.
 	 */
 	public static function deactivate() {
+		wp_clear_scheduled_hook( 'mt_sec_daily_scan' );
 		flush_rewrite_rules();
 	}
 }

@@ -91,6 +91,16 @@ class MT_Sec_Admin {
 		if ( $old_login !== $new_login || $old_slug !== $new_slug ) {
 			flush_rewrite_rules();
 		}
+
+		// Chống mã độc: đồng bộ lịch quét & .htaccess uploads theo cấu hình mới.
+		require_once MT_SEC_DIR . 'includes/class-mt-integrity.php';
+		$new = wp_parse_args( (array) $new, MT_Security::default_settings() );
+		MT_Sec_Integrity::sync_schedule( $new );
+		if ( ! empty( $new['integrity'] ) && ! empty( $new['protect_uploads'] ) ) {
+			MT_Sec_Integrity::protect_uploads_dir();
+		} else {
+			MT_Sec_Integrity::unprotect_uploads_dir();
+		}
 	}
 
 	/**
@@ -110,7 +120,9 @@ class MT_Sec_Admin {
 			'disable_rest_users', 'remove_readme',
 			'spam_honeypot', 'spam_block_keywords',
 			'fw_block_bad_agents', 'fw_block_sqli', 'fw_block_xss', 'fw_protect_files', 'fw_trust_proxy',
-			'block_registration', 'guard_admins', 'block_new_admins',
+			'block_registration', 'guard_admins', 'block_new_admins', 'block_anon_admins',
+			'integrity', 'fw_block_uploads', 'fw_block_rce',
+			'lock_installs', 'lock_critical_options', 'protect_uploads', 'scan_daily', 'scan_plugins',
 		);
 		foreach ( $bools as $k ) {
 			$out[ $k ] = empty( $input[ $k ] ) ? 0 : 1;
@@ -236,6 +248,7 @@ class MT_Sec_Admin {
 					$this->checkbox( 'custom_login', __( 'Đổi đường dẫn đăng nhập', 'mt-security' ), __( '<strong>Lưu ý:</strong> Ghi nhớ đường dẫn mới trước khi đăng xuất!', 'mt-security' ) );
 					$this->checkbox( 'two_factor', __( 'Đăng nhập 2 lớp (2FA)', 'mt-security' ), __( 'Bằng app xác thực (TOTP) hoặc email, kèm mã dự phòng.', 'mt-security' ) );
 					$this->checkbox( 'user_guard', __( 'Bảo vệ tài khoản (chặn đăng ký & admin ẩn)', 'mt-security' ) );
+					$this->checkbox( 'integrity', __( 'Chống mã độc & cài cắm', 'mt-security' ), __( 'Khóa cài plugin/theme với admin lạ, khóa cấu hình quan trọng, chặn PHP trong uploads, quét file bị sửa hằng ngày.', 'mt-security' ) );
 					?>
 				</td></tr></table>
 
@@ -311,6 +324,8 @@ class MT_Sec_Admin {
 					$this->checkbox( 'fw_block_sqli', __( 'Chặn SQL Injection', 'mt-security' ) );
 					$this->checkbox( 'fw_block_xss', __( 'Chặn XSS / Path Traversal / LFI', 'mt-security' ) );
 					$this->checkbox( 'fw_protect_files', __( 'Bảo vệ file nhạy cảm (.env, .git, wp-config...)', 'mt-security' ) );
+					$this->checkbox( 'fw_block_uploads', __( 'Chặn upload webshell', 'mt-security' ), __( 'Chặn file .php/.phtml/.phar (kể cả đuôi kép shell.php.jpg), .htaccess, .user.ini và ảnh giả chứa mã PHP — chống các lỗ hổng upload tùy ý.', 'mt-security' ) );
+					$this->checkbox( 'fw_block_rce', __( 'Chặn thực thi mã từ xa (RCE) & PHP Object Injection', 'mt-security' ) );
 					$this->checkbox( 'fw_trust_proxy', __( 'Đang dùng Cloudflare/Proxy tin cậy', 'mt-security' ), __( 'Bật để lấy đúng IP khách từ header proxy.', 'mt-security' ) );
 					?>
 					<p><label><strong><?php esc_html_e( 'IP tin cậy (bỏ qua tường lửa) — mỗi dòng một IP:', 'mt-security' ); ?></strong><br>
@@ -323,17 +338,137 @@ class MT_Sec_Admin {
 					<?php
 					$this->checkbox( 'block_registration', __( 'Chặn tạo tài khoản mới (tắt đăng ký công khai)', 'mt-security' ), __( 'Lưu ý: nếu website bán hàng/thành viên cho khách tự đăng ký (WooCommerce...), hãy để TẮT.', 'mt-security' ) );
 					$this->checkbox( 'guard_admins', __( 'Giám sát & phát hiện tài khoản quản trị ẩn', 'mt-security' ) );
-					$this->checkbox( 'block_new_admins', __( 'Chặn cứng: tự động hạ quyền admin lạ ngay khi được tạo', 'mt-security' ), __( 'Admin mới sẽ bị hạ về Subscriber cho tới khi bạn duyệt ở bảng dưới.', 'mt-security' ) );
+					$this->checkbox( 'block_anon_admins', __( 'Chống leo thang đặc quyền: hạ quyền admin do kẻ lạ tạo', 'mt-security' ), __( 'Admin được tạo/nâng quyền bởi khách, user thường hoặc admin chưa duyệt (dấu hiệu khai thác lỗ hổng plugin) sẽ bị hạ về Subscriber ngay. Admin đã duyệt tạo admin mới vẫn bình thường.', 'mt-security' ) );
+					$this->checkbox( 'block_new_admins', __( 'Chặn cứng: tự động hạ quyền MỌI admin mới ngay khi được tạo', 'mt-security' ), __( 'Admin mới sẽ bị hạ về Subscriber cho tới khi bạn duyệt ở bảng dưới.', 'mt-security' ) );
 					?>
 					<p><label><strong><?php esc_html_e( 'Email nhận cảnh báo', 'mt-security' ); ?></strong><br>
 					<input type="email" name="<?php echo esc_attr( MT_SEC_OPTION ); ?>[guard_alert_email]" value="<?php echo esc_attr( $this->s['guard_alert_email'] ); ?>" class="regular-text" placeholder="<?php echo esc_attr( get_option( 'admin_email' ) ); ?>"></label></p>
 				</td></tr></table>
 
+				<h2 class="title" id="integrity"><?php esc_html_e( '9. Chống mã độc & cài cắm', 'mt-security' ); ?></h2>
+				<table class="form-table"><tr><td>
+					<?php
+					$this->checkbox( 'lock_installs', __( 'Chỉ admin ĐÃ DUYỆT được cài/kích hoạt plugin, theme và nâng quyền user', 'mt-security' ), __( 'Hacker tạo được admin (qua lỗ hổng) cũng không cài được plugin backdoor. Vẫn cho cập nhật plugin/theme bình thường.', 'mt-security' ) );
+					$this->checkbox( 'lock_critical_options', __( 'Khóa cấu hình quan trọng trước kẻ lạ', 'mt-security' ), __( 'Chặn khách/admin chưa duyệt sửa siteurl, home (chuyển hướng web), admin_email, default_role (tự đăng ký làm admin), danh sách plugin bật, theme.', 'mt-security' ) );
+					$this->checkbox( 'protect_uploads', __( 'Chặn chạy file PHP trong thư mục uploads', 'mt-security' ), __( 'Ghi khối bảo vệ vào wp-content/uploads/.htaccess (Apache/LiteSpeed). Với Nginx thêm: <code>location ~* /wp-content/uploads/.*\.php$ { deny all; }</code>', 'mt-security' ) );
+					$this->checkbox( 'scan_daily', __( 'Quét toàn vẹn hằng ngày & email khi phát hiện bất thường', 'mt-security' ) );
+					$this->checkbox( 'scan_plugins', __( 'So file plugin với bản gốc trên WordPress.org (phát hiện bản cập nhật bị chèn mã)', 'mt-security' ) );
+					?>
+				</td></tr></table>
+
 				<?php submit_button( __( 'Lưu thay đổi', 'mt-security' ) ); ?>
 			</form>
 
+			<?php $this->render_integrity_report(); ?>
+			<?php $this->render_activity_log(); ?>
 			<?php $this->render_admin_report(); ?>
 		</div>
+		<?php
+	}
+
+	/**
+	 * Kết quả quét toàn vẹn.
+	 */
+	private function render_integrity_report() {
+		if ( empty( $this->s['integrity'] ) ) {
+			return;
+		}
+		require_once MT_SEC_DIR . 'includes/class-mt-integrity.php';
+		$r = get_option( MT_Sec_Integrity::REPORT_OPTION, array() );
+		?>
+		<h2><?php esc_html_e( 'Quét mã độc & file bị sửa', 'mt-security' ); ?></h2>
+		<p>
+			<?php if ( ! empty( $r['time'] ) ) : ?>
+				<?php printf( esc_html__( 'Lần quét gần nhất: %s', 'mt-security' ), esc_html( wp_date( 'd/m/Y H:i', (int) $r['time'] ) ) ); ?>
+			<?php else : ?>
+				<?php esc_html_e( 'Chưa quét lần nào.', 'mt-security' ); ?>
+			<?php endif; ?>
+		</p>
+		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:inline-block;margin-right:8px;">
+			<input type="hidden" name="action" value="mt_sec_scan">
+			<?php wp_nonce_field( 'mt_sec_scan' ); ?>
+			<?php submit_button( __( 'Quét ngay', 'mt-security' ), 'primary', 'submit', false ); ?>
+		</form>
+		<?php
+		if ( empty( $r['time'] ) ) {
+			return;
+		}
+		$issues = MT_Sec_Integrity::issue_keys( $r );
+		if ( ! empty( $r['new_files'] ) || ! empty( $r['changed_files'] ) ) :
+			?>
+			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:inline-block;" onsubmit="return confirm('<?php esc_attr_e( 'Bạn đã kiểm tra các file mu-plugins / wp-content mới hoặc bị sửa và xác nhận chúng hợp lệ?', 'mt-security' ); ?>');">
+				<input type="hidden" name="action" value="mt_sec_accept_files">
+				<?php wp_nonce_field( 'mt_sec_accept_files' ); ?>
+				<?php submit_button( __( 'Chấp nhận file mu-plugins / wp-content hiện tại', 'mt-security' ), 'secondary', 'submit', false ); ?>
+			</form>
+		<?php endif; ?>
+
+		<?php if ( empty( $issues ) ) : ?>
+			<p style="color:#227a22;font-weight:600;">✔ <?php esc_html_e( 'Không phát hiện dấu hiệu bất thường.', 'mt-security' ); ?></p>
+		<?php else : ?>
+			<table class="widefat striped" style="max-width:960px;margin-top:8px;">
+				<thead><tr><th><?php esc_html_e( 'Loại', 'mt-security' ); ?></th><th><?php esc_html_e( 'File / chi tiết', 'mt-security' ); ?></th></tr></thead>
+				<tbody>
+				<?php
+				$shown = 0;
+				foreach ( MT_Sec_Integrity::issue_labels() as $key => $label ) {
+					foreach ( empty( $r[ $key ] ) ? array() : (array) $r[ $key ] as $item ) {
+						if ( ++$shown > 300 ) {
+							break 2;
+						}
+						echo '<tr style="background:#fff2f2;"><td>' . esc_html( $label ) . '</td><td><code>' . esc_html( $item ) . '</code></td></tr>';
+					}
+				}
+				?>
+				</tbody>
+			</table>
+			<p class="description"><?php esc_html_e( 'Gợi ý xử lý: file lõi bị sửa → Bảng tin → Cập nhật → "Cài lại phiên bản". File plugin khác bản gốc → xóa plugin rồi cài lại từ WordPress.org. File PHP trong uploads / plugin bị giấu → gần như chắc chắn là mã độc: tải về sao lưu rồi xóa, đổi toàn bộ mật khẩu (admin, hosting, database).', 'mt-security' ); ?></p>
+		<?php endif; ?>
+
+		<?php if ( ! empty( $r['core_skipped'] ) ) : ?>
+			<p class="description">⚠ <?php esc_html_e( 'Không tải được checksum lõi từ WordPress.org (máy chủ chặn kết nối ra ngoài?) — bỏ qua kiểm tra file lõi.', 'mt-security' ); ?></p>
+		<?php endif; ?>
+		<?php if ( ! empty( $r['plugin_nochecks'] ) ) : ?>
+			<p class="description"><?php esc_html_e( 'Plugin không có checksum trên WordPress.org (trả phí / tự viết) — không so được:', 'mt-security' ); ?> <code><?php echo esc_html( implode( ', ', (array) $r['plugin_nochecks'] ) ); ?></code></p>
+		<?php endif; ?>
+		<?php
+	}
+
+	/**
+	 * Nhật ký cài/cập nhật/thay đổi quan trọng.
+	 */
+	private function render_activity_log() {
+		if ( empty( $this->s['integrity'] ) ) {
+			return;
+		}
+		$log    = get_option( MT_Sec_Integrity::LOG_OPTION, array() );
+		$labels = MT_Sec_Integrity::event_labels();
+		if ( empty( $log ) || ! is_array( $log ) ) {
+			return;
+		}
+		?>
+		<h2><?php esc_html_e( 'Nhật ký cài đặt / cập nhật / thay đổi quan trọng', 'mt-security' ); ?></h2>
+		<table class="widefat striped" style="max-width:960px;">
+			<thead><tr>
+				<th><?php esc_html_e( 'Thời gian', 'mt-security' ); ?></th>
+				<th><?php esc_html_e( 'Sự kiện', 'mt-security' ); ?></th>
+				<th><?php esc_html_e( 'Chi tiết', 'mt-security' ); ?></th>
+				<th><?php esc_html_e( 'Người làm', 'mt-security' ); ?></th>
+				<th>IP</th>
+			</tr></thead>
+			<tbody>
+			<?php foreach ( array_slice( $log, 0, 30 ) as $e ) : ?>
+				<?php $bad = in_array( $e['event'], array( 'option_blocked', 'admin_blocked' ), true ); ?>
+				<tr<?php echo $bad ? ' style="background:#fff2f2;"' : ''; ?>>
+					<td><?php echo esc_html( wp_date( 'd/m/Y H:i', (int) $e['t'] ) ); ?></td>
+					<td><?php echo esc_html( isset( $labels[ $e['event'] ] ) ? $labels[ $e['event'] ] : $e['event'] ); ?></td>
+					<td><code><?php echo esc_html( $e['detail'] ); ?></code></td>
+					<td><?php echo esc_html( $e['actor'] ); ?></td>
+					<td><?php echo esc_html( $e['ip'] ); ?></td>
+				</tr>
+			<?php endforeach; ?>
+			</tbody>
+		</table>
 		<?php
 	}
 

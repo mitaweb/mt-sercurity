@@ -12,7 +12,8 @@ Bộ plugin bảo mật toàn diện, **nhẹ và nhanh** cho WordPress. Tự tr
 | 4 | 🚪 **Đổi đường dẫn đăng nhập** | Ẩn `wp-login.php` & `/wp-admin` với khách, chỉ vào qua slug tùy chỉnh. |
 | 5 | 🛡️ **Gia cố hệ thống** | Ẩn version WP, tắt XML-RPC & Pingback, chặn dò username, ẩn user REST API, cấm sửa file, chặn `readme.html`/`license.txt`. |
 | 6 | 💬 **Chống spam bình luận** | Honeypot, kiểm tra thời gian gửi, giới hạn số link, lọc từ khóa. |
-| 7 | 👤 **Bảo vệ tài khoản** | Chặn đăng ký mới, **phát hiện tài khoản admin ẩn** (dò thẳng trong DB), cảnh báo email khi có admin mới, tùy chọn tự hạ quyền admin lạ. |
+| 7 | 👤 **Bảo vệ tài khoản** | Chặn đăng ký mới, **phát hiện tài khoản admin ẩn** (dò thẳng trong DB), cảnh báo email khi có admin mới, **tự hạ quyền admin do kẻ lạ tạo** (chống leo thang đặc quyền). |
+| 8 | 🧬 **Chống mã độc & cài cắm** | Chỉ admin đã duyệt được cài plugin/theme; khóa siteurl/home/admin_email/default_role trước kẻ lạ; chặn PHP trong uploads; chặn upload webshell; **quét hằng ngày** file lõi & plugin (checksum WordPress.org), webshell, backdoor mu-plugins, plugin tự ẩn; nhật ký & email cảnh báo. |
 
 ## Tối ưu tốc độ
 
@@ -38,6 +39,8 @@ git clone https://github.com/mitaweb/mt-sercurity.git
 
 - **Đổi đường dẫn đăng nhập**: ghi nhớ slug mới **trước khi đăng xuất**.
 - **Chặn đăng ký**: nếu web dùng WooCommerce/thành viên cho khách tự đăng ký → hãy tắt mục này.
+- **Admin đã duyệt**: khi bật "Chống mã độc", chỉ admin trong danh sách **Đã duyệt** (MT Security → Danh sách tài khoản quản trị) mới cài/kích hoạt được plugin, theme. Admin mới do bạn tạo cần bấm **Duyệt** trước.
+- **Nginx**: tự thêm `location ~* /wp-content/uploads/.*\.php$ { deny all; }` để chặn chạy PHP trong uploads.
 - **2FA TOTP**: mỗi admin tự thiết lập trong **Users → Hồ sơ**; nhớ lưu mã dự phòng.
 - **Công tắc khẩn cấp**: nếu lỡ tự khóa, thêm vào `wp-config.php`:
   ```php
