@@ -115,6 +115,48 @@ class MT_Sec_Integrity {
 	 * ===================================================================== */
 
 	/**
+	 * Option mà trang quản lý hosting được sửa => thao tác tương ứng. Không có cấu hình
+	 * MT Security, vai trò mặc định, email quản trị.
+	 */
+	const HOST_OPTIONS = array(
+		'active_plugins' => 'plugin',
+		'siteurl'        => 'sync_url',
+		'home'           => 'sync_url',
+	);
+
+	/**
+	 * Thao tác của trang quản lý hosting trong request này, '' nếu không có mã tạm hợp lệ.
+	 *
+	 * Máy chủ (root) ghi file .mtm-token NGOÀI thư mục web, chứa sha256(mã)|hạn dùng, và xóa
+	 * ngay khi xong việc. Khách không đọc/ghi được file này nên không giả được mã.
+	 *
+	 * @return string
+	 */
+	public static function host_action() {
+		static $action = null;
+		if ( null !== $action ) {
+			return $action;
+		}
+		$action = '';
+		$token  = isset( $_GET['_mtm_token'] ) ? $_GET['_mtm_token'] : ''; // phpcs:ignore
+		$want   = isset( $_GET['_mtm_action'] ) ? $_GET['_mtm_action'] : ''; // phpcs:ignore
+		if ( ! is_string( $token ) || ! is_string( $want ) || ! preg_match( '/^[a-f0-9]{64}$/D', $token ) ) {
+			return $action;
+		}
+		$file = dirname( rtrim( ABSPATH, '/\\' ) ) . '/.mtm-token';
+		if ( is_link( $file ) || ! is_file( $file ) || ! is_readable( $file ) ) {
+			return $action;
+		}
+		$parts = explode( '|', trim( (string) file_get_contents( $file ) ) ); // phpcs:ignore
+		if ( 2 === count( $parts ) && preg_match( '/^[a-f0-9]{64}$/D', $parts[0] ) && ctype_digit( $parts[1] )
+			&& (int) $parts[1] >= time() && (int) $parts[1] <= time() + HOUR_IN_SECONDS
+			&& hash_equals( $parts[0], hash( 'sha256', $token ) ) ) {
+			$action = $want;
+		}
+		return $action;
+	}
+
+	/**
 	 * Request hiện tại có do người/tiến trình tin cậy thực hiện không.
 	 * Tin cậy: WP-CLI, cron, admin đã duyệt, hoặc chưa có baseline (không thể phân biệt).
 	 *
@@ -278,6 +320,14 @@ class MT_Sec_Integrity {
 			return $value;
 		}
 
+		// Lệnh từ trang quản lý hosting (shopweb) có mã tạm hợp lệ: chỉ đúng option của việc đó.
+		if ( isset( self::HOST_OPTIONS[ $option ] ) && self::host_action() === self::HOST_OPTIONS[ $option ] ) {
+			if ( 'active_plugins' !== $option ) {
+				$this->log( 'option_changed', sprintf( '%s: %s → %s', $option, self::short( $old_value ), self::short( $value ) ), true );
+			}
+			return $value;
+		}
+
 		// default_role không bao giờ được là vai trò có quyền quản trị — chỉ admin đã duyệt
 		// (thao tác tay trong Cài đặt) hoặc WP-CLI mới được đặt; cron/khách/admin lạ đều bị chặn.
 		$by_owner = ( defined( 'WP_CLI' ) && WP_CLI )
@@ -425,7 +475,7 @@ class MT_Sec_Integrity {
 	public function log( $event, $detail, $email = false ) {
 		$actor = function_exists( 'wp_get_current_user' ) && is_user_logged_in() ? wp_get_current_user()->user_login : '';
 		if ( '' === $actor ) {
-			$actor = ( defined( 'WP_CLI' ) && WP_CLI ) ? 'WP-CLI' : ( ( defined( 'DOING_CRON' ) && DOING_CRON ) ? 'cron' : __( '(khách / không đăng nhập)', 'mt-security' ) );
+			$actor = '' !== self::host_action() ? 'shopweb' : ( ( defined( 'WP_CLI' ) && WP_CLI ) ? 'WP-CLI' : ( ( defined( 'DOING_CRON' ) && DOING_CRON ) ? 'cron' : __( '(khách / không đăng nhập)', 'mt-security' ) ) );
 		}
 		$ip = MT_Security::get_ip( ! empty( $this->s['fw_trust_proxy'] ) );
 
@@ -493,6 +543,7 @@ class MT_Sec_Integrity {
 			'scan_issues'      => __( 'Quét phát hiện dấu hiệu mã độc', 'mt-security' ),
 			'2fa_enabled'      => __( 'Admin bật / đổi khóa 2FA của tài khoản', 'mt-security' ),
 			'2fa_disabled'     => __( 'Admin TẮT 2FA của tài khoản', 'mt-security' ),
+			'2fa_blocked'      => __( 'Nhập sai mã 2FA nhiều lần (mật khẩu đã đúng) — nên đổi mật khẩu', 'mt-security' ),
 			'2fa_backup'       => __( 'Admin tạo lại mã dự phòng 2FA', 'mt-security' ),
 			'update_rejected'  => __( 'ĐÃ HỦY cập nhật MT Security: gói không khớp SHA-256', 'mt-security' ),
 		);

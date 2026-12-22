@@ -1,25 +1,25 @@
 {
-    "version": "1.3.0",
-    "released": "2026-12-22 16:05:16",
+    "version": "1.3.1",
+    "released": "2026-12-22 16:17:16",
     "requires": "5.3",
     "requires_php": "7.2",
     "tested": "6.7",
-    "sha256": "83ce0007e6f3ab845b28da0321a7780a3cad5abce007e2b456c6fe1f018cfaea",
+    "sha256": "ab3264e8b31d4ee3040d3d88ab6f329f1b0dd3a3020c9a34e5650dc538e2243f",
     "files": {
         "includes/class-mt-2fa-admin.php": "ca09b70a9d4697c490d5e98f2eee6a0f",
-        "includes/class-mt-2fa.php": "7362135454f0ab5d5d4753e80619be33",
+        "includes/class-mt-2fa.php": "7153232360750b965a9e1d450ba8ab21",
         "includes/class-mt-admin.php": "54a48eaa404fca203d8420942a075624",
         "includes/class-mt-antispam.php": "dcaf201f0a02aa71b62438c209271036",
         "includes/class-mt-bruteforce.php": "4361cb9155f5bf95e14910ff36aac0a9",
         "includes/class-mt-firewall.php": "5749fb4e1da8a568fc681971f008507a",
         "includes/class-mt-hardening.php": "2709e80618994c343b06a39a07b11dda",
-        "includes/class-mt-integrity.php": "56413a5236e29f550e6a7eedf0919975",
+        "includes/class-mt-integrity.php": "b2a555157abebe54e9ac02e1bb0fc0e7",
         "includes/class-mt-login-url.php": "3e3ddbf7d24d756371afb70c2ce70cbd",
         "includes/class-mt-security.php": "226c5d80b5149140e53ca16cd1e2e696",
         "includes/class-mt-updater.php": "4d5e14c1c6c52d30d68f404422648094",
         "includes/class-mt-user-guard.php": "fd7b950c5bda003cce6aae4a2e96249d",
-        "mt-security.php": "0c97f2785cdcbc687a236785d62c3a96",
-        "readme.txt": "6469c9a07e3e31561b1b4012fed454d1",
-        "uninstall.php": "1aa9b6b554c32af71fce8292fe6e818b"
+        "mt-security.php": "395879786f82d33399a3b1a5491a63d1",
+        "readme.txt": "9ad514d6d0beade6c14a9239439a94c7",
+        "uninstall.php": "f450ee13b3276d03126835f06c377422"
     }
 }

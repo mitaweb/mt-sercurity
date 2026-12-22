@@ -4,7 +4,7 @@ Tags: security, firewall, 2fa, anti-spam, brute force, hide login, xmlrpc
 Requires at least: 5.3
 Tested up to: 6.7
 Requires PHP: 7.2
-Stable tag: 1.3.0
+Stable tag: 1.3.1
 License: GPLv2 or later
 
 Bộ bảo mật toàn diện, nhẹ và nhanh cho WordPress.
@@ -41,6 +41,11 @@ Bộ bảo mật toàn diện, nhẹ và nhanh cho WordPress.
 * Nếu dùng Cloudflare/Proxy, bật tùy chọn "Đang dùng Cloudflare/Proxy tin cậy" để lấy đúng IP và whitelist IP của bạn.
 
 == Changelog ==
+
+= 1.3.1 =
+* **Vá lỗ hổng 2FA (nên cập nhật ngay)**: người biết mật khẩu có thể bỏ qua bước nhập mã. Có từ các bản trước.
+* Mã trong app chỉ dùng được một lần; sai mã 10 lần thì tài khoản tạm khóa bước 2FA 15 phút và gửi email cảnh báo.
+* Sửa xung đột với trang quản lý shopweb: bật/tắt/xóa plugin và đổi tên miền từ shopweb không còn bị chặn nhầm. Chỉ nhận khi có mã tạm do máy chủ cấp (nằm ngoài thư mục web, xóa ngay khi xong) và chỉ đúng việc đó; người lạ vẫn bị chặn như cũ. Nhật ký ghi người làm là "shopweb".
 
 = 1.3.0 =
 * Mới: **2FA cho từng tài khoản** (menu MT Security → 2FA từng tài khoản): admin đã duyệt xem ai đã bật, tạo khóa mới, nhập khóa có sẵn, tạo mã dự phòng hoặc tắt 2FA khi người dùng mất điện thoại. Có ghi nhật ký; tắt 2FA thì gửi email cảnh báo.

@@ -28,6 +28,16 @@ class MT_Sec_Two_Factor {
 	 */
 	private $s;
 
+	const META_LAST   = 'mt_sec_2fa_last'; // Chu kỳ của mã TOTP dùng gần nhất.
+	const MAX_FAILS   = 10;                // Số lần sai mã của một tài khoản trước khi tạm khóa bước 2FA.
+
+	/**
+	 * Tài khoản vừa qua bước 2FA trong request này.
+	 *
+	 * @var int
+	 */
+	private $verified_id = 0;
+
 	const META_SECRET  = 'mt_sec_2fa_secret';
 	const META_ACTIVE  = 'mt_sec_2fa_active';
 	const META_BACKUP  = 'mt_sec_2fa_backup';
@@ -152,6 +162,7 @@ class MT_Sec_Two_Factor {
 		update_user_meta( $user_id, self::META_SECRET, $secret );
 		update_user_meta( $user_id, self::META_ACTIVE, '1' );
 		delete_user_meta( $user_id, self::META_BACKUP );
+		delete_user_meta( $user_id, self::META_LAST );
 		return true;
 	}
 
@@ -164,6 +175,7 @@ class MT_Sec_Two_Factor {
 		delete_user_meta( $user_id, self::META_ACTIVE );
 		delete_user_meta( $user_id, self::META_SECRET );
 		delete_user_meta( $user_id, self::META_BACKUP );
+		delete_user_meta( $user_id, self::META_LAST );
 	}
 
 	private function pending_key( $token ) {
@@ -185,6 +197,7 @@ class MT_Sec_Two_Factor {
 	 * @return mixed
 	 */
 	public function verify_step( $user ) {
+		$this->verified_id = 0;
 		if ( empty( $_POST['mt_2fa_token'] ) || ! isset( $_POST['mt_2fa_code'] ) ) {
 			return $user;
 		}
@@ -202,6 +215,15 @@ class MT_Sec_Two_Factor {
 		}
 
 		$user_id = (int) $pending['user_id'];
+
+		// Giới hạn theo TÀI KHOẢN: đăng nhập lại để lấy phiên mới không được thêm lượt thử.
+		$fail_key = 'mt_sec_2fa_fail_' . $user_id;
+		$fails    = (int) get_transient( $fail_key );
+		if ( $fails >= self::MAX_FAILS ) {
+			delete_transient( $this->pending_key( $token ) );
+			$this->render_form( '', '', __( 'Tài khoản này nhập sai mã 2FA quá nhiều lần. Vui lòng thử lại sau 15 phút.', 'mt-security' ), true );
+		}
+
 		$raw     = (string) wp_unslash( $_POST['mt_2fa_code'] );
 		$digits  = preg_replace( '/\D/', '', $raw );
 		$ok      = false;
@@ -213,8 +235,13 @@ class MT_Sec_Two_Factor {
 			}
 		} else {
 			$secret = get_user_meta( $user_id, self::META_SECRET, true );
-			if ( $secret && strlen( $digits ) === 6 && $this->totp_verify( $secret, $digits ) ) {
-				$ok = true;
+			if ( $secret && strlen( $digits ) === 6 ) {
+				// Mỗi mã chỉ dùng một lần: chỉ nhận mã của chu kỳ mới hơn lần đăng nhập trước.
+				$step = $this->totp_verify( $secret, $digits );
+				if ( $step && $step > (int) get_user_meta( $user_id, self::META_LAST, true ) ) {
+					update_user_meta( $user_id, self::META_LAST, $step );
+					$ok = true;
+				}
 			}
 		}
 
@@ -225,12 +252,21 @@ class MT_Sec_Two_Factor {
 
 		if ( $ok ) {
 			delete_transient( $this->pending_key( $token ) );
-			$verified = get_user_by( 'id', $user_id );
+			delete_transient( $fail_key );
+			$verified          = get_user_by( 'id', $user_id );
+			$this->verified_id = $verified ? (int) $verified->ID : 0;
 			return $verified ? $verified : $user;
 		}
 
 		// Sai -> tăng đếm & hiện lại form.
 		$pending['attempts']++;
+		set_transient( $fail_key, $fails + 1, 15 * MINUTE_IN_SECONDS );
+		if ( $fails + 1 >= self::MAX_FAILS ) {
+			// Tới được bước này nghĩa là mật khẩu đã đúng -> chủ web cần biết.
+			require_once MT_SEC_DIR . 'includes/class-mt-integrity.php';
+			$target = get_user_by( 'id', $user_id );
+			( new MT_Sec_Integrity( $this->s ) )->log( '2fa_blocked', $target ? $target->user_login : (string) $user_id, true );
+		}
 		set_transient( $this->pending_key( $token ), $pending, $this->code_ttl() );
 		$this->render_form( $token, isset( $pending['redirect'] ) ? $pending['redirect'] : '', __( 'Mã không đúng. Vui lòng thử lại.', 'mt-security' ) );
 	}
@@ -245,8 +281,10 @@ class MT_Sec_Two_Factor {
 		if ( ! ( $user instanceof WP_User ) ) {
 			return $user;
 		}
-		if ( ! empty( $_POST['mt_2fa_token'] ) ) {
-			return $user; // Đã ở bước xác minh.
+		// Chỉ bỏ qua khi verify_step() vừa xác minh ĐÚNG tài khoản này trong request hiện tại.
+		// Không dựa vào việc có gửi mt_2fa_token: trường đó do người dùng tự điền được.
+		if ( $this->verified_id && $this->verified_id === (int) $user->ID ) {
+			return $user;
 		}
 		$own = self::has_totp( $user->ID );
 		if ( ! $own && ! $this->needs_2fa( $user ) ) {
@@ -612,7 +650,7 @@ class MT_Sec_Two_Factor {
 		$counter = (int) floor( time() / 30 );
 		for ( $o = -1; $o <= 1; $o++ ) {
 			if ( hash_equals( $this->totp_code( $secret, $counter + $o ), (string) $code ) ) {
-				return true;
+				return $counter + $o;
 			}
 		}
 		return false;
