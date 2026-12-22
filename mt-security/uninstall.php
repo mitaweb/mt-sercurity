@@ -44,3 +44,4 @@ $wpdb->query(
 delete_metadata( 'user', 0, 'mt_sec_2fa_secret', '', true );
 delete_metadata( 'user', 0, 'mt_sec_2fa_active', '', true );
 delete_metadata( 'user', 0, 'mt_sec_2fa_backup', '', true );
+delete_metadata( 'user', 0, 'mt_sec_2fa_last_step', '', true );

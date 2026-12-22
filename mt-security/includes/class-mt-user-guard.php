@@ -32,12 +32,6 @@ class MT_Sec_User_Guard {
 	 */
 	const ALERT_TRANSIENT = 'mt_sec_admin_alert';
 
-	/**
-	 * Tên option lưu danh sách admin đã được duyệt (baseline).
-	 *
-	 * @var string
-	 */
-	private $authorized_option = self::AUTHORIZED_OPTION;
 
 	/**
 	 * Constructor.
@@ -330,11 +324,9 @@ class MT_Sec_User_Guard {
 	 * @param bool    $exploit Do kẻ lạ tạo (nghi khai thác lỗ hổng).
 	 */
 	private function alert_rogue_admin( $user, $context, $blocked, $exploit = false ) {
-		$to      = ! empty( $this->s['guard_alert_email'] ) ? $this->s['guard_alert_email'] : get_option( 'admin_email' );
-		$site    = wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES );
 		$actor   = is_user_logged_in() ? wp_get_current_user()->user_login : __( '(không rõ / không đăng nhập)', 'mt-security' );
 
-		$subject = sprintf( __( '[%s] CẢNH BÁO: Tài khoản quản trị mới', 'mt-security' ), $site );
+		$subject = __( 'CẢNH BÁO: Tài khoản quản trị mới', 'mt-security' );
 		$lines   = array(
 			__( 'Phát hiện một tài khoản QUẢN TRỊ (administrator) mới trên website của bạn.', 'mt-security' ),
 			'',
@@ -349,7 +341,7 @@ class MT_Sec_User_Guard {
 				: __( '>> Nếu KHÔNG phải bạn tạo, hãy vào MT Security để gỡ quyền/xóa ngay.', 'mt-security' ),
 			admin_url( 'admin.php?page=mt-security' ),
 		);
-		wp_mail( $to, $subject, implode( "\n", $lines ) );
+		MT_Security::alert_mail( $this->s, $subject, $lines );
 	}
 
 	/**
@@ -377,7 +369,7 @@ class MT_Sec_User_Guard {
 	 */
 	public function get_admin_report() {
 		$real_ids   = $this->real_admin_ids();
-		$authorized = array_map( 'intval', (array) get_option( $this->authorized_option, array() ) );
+		$authorized = array_map( 'intval', (array) get_option( self::AUTHORIZED_OPTION, array() ) );
 
 		// ID admin mà WP_User_Query "nhìn thấy" (có thể bị filter che bớt).
 		$visible = get_users( array( 'role' => 'administrator', 'fields' => 'ID' ) );
@@ -420,7 +412,7 @@ class MT_Sec_User_Guard {
 
 		check_admin_referer( 'mt_sec_ug_' . $uid );
 
-		$authorized = array_map( 'intval', (array) get_option( $this->authorized_option, array() ) );
+		$authorized = array_map( 'intval', (array) get_option( self::AUTHORIZED_OPTION, array() ) );
 
 		if ( 'authorize' === $action ) {
 			if ( ! in_array( $uid, $authorized, true ) ) {

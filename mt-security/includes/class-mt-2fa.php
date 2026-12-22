@@ -28,6 +28,7 @@ class MT_Sec_Two_Factor {
 	const META_SECRET  = 'mt_sec_2fa_secret';
 	const META_ACTIVE  = 'mt_sec_2fa_active';
 	const META_BACKUP  = 'mt_sec_2fa_backup';
+	const META_LAST_STEP = 'mt_sec_2fa_last_step';
 
 	/**
 	 * Constructor.
@@ -142,6 +143,14 @@ class MT_Sec_Two_Factor {
 		}
 
 		$user_id = (int) $pending['user_id'];
+
+		// Giới hạn theo TÀI KHOẢN (không reset khi đăng nhập lại để lấy phiên mới).
+		$fail_key = 'mt_sec_2fa_fail_' . $user_id;
+		if ( (int) get_transient( $fail_key ) >= 10 ) {
+			delete_transient( $this->pending_key( $token ) );
+			$this->render_form( '', '', __( 'Nhập sai mã quá nhiều lần. Tài khoản tạm khóa 2FA trong 15 phút.', 'mt-security' ), true );
+		}
+
 		$raw     = (string) wp_unslash( $_POST['mt_2fa_code'] );
 		$digits  = preg_replace( '/\D/', '', $raw );
 		$ok      = false;
@@ -153,7 +162,10 @@ class MT_Sec_Two_Factor {
 			}
 		} else {
 			$secret = get_user_meta( $user_id, self::META_SECRET, true );
-			if ( $secret && strlen( $digits ) === 6 && $this->totp_verify( $secret, $digits ) ) {
+			$step   = ( $secret && strlen( $digits ) === 6 ) ? $this->totp_verify( $secret, $digits ) : false;
+			// Chống dùng lại mã: mỗi bước thời gian chỉ dùng được một lần.
+			if ( false !== $step && $step > (int) get_user_meta( $user_id, self::META_LAST_STEP, true ) ) {
+				update_user_meta( $user_id, self::META_LAST_STEP, $step );
 				$ok = true;
 			}
 		}
@@ -165,11 +177,13 @@ class MT_Sec_Two_Factor {
 
 		if ( $ok ) {
 			delete_transient( $this->pending_key( $token ) );
+			delete_transient( $fail_key );
 			$verified = get_user_by( 'id', $user_id );
 			return $verified ? $verified : $user;
 		}
 
 		// Sai -> tăng đếm & hiện lại form.
+		set_transient( $fail_key, (int) get_transient( $fail_key ) + 1, 15 * MINUTE_IN_SECONDS );
 		$pending['attempts']++;
 		set_transient( $this->pending_key( $token ), $pending, $this->code_ttl() );
 		$this->render_form( $token, isset( $pending['redirect'] ) ? $pending['redirect'] : '', __( 'Mã không đúng. Vui lòng thử lại.', 'mt-security' ) );
@@ -386,6 +400,7 @@ class MT_Sec_Two_Factor {
 			delete_user_meta( $user_id, self::META_ACTIVE );
 			delete_user_meta( $user_id, self::META_SECRET );
 			delete_user_meta( $user_id, self::META_BACKUP );
+			delete_user_meta( $user_id, self::META_LAST_STEP );
 			return;
 		}
 
@@ -395,7 +410,7 @@ class MT_Sec_Two_Factor {
 		if ( ! $active && isset( $_POST['mt_sec_2fa_confirm'] ) ) {
 			$code   = preg_replace( '/\D/', '', (string) wp_unslash( $_POST['mt_sec_2fa_confirm'] ) );
 			$secret = get_user_meta( $user_id, self::META_SECRET, true );
-			if ( $secret && strlen( $code ) === 6 && $this->totp_verify( $secret, $code ) ) {
+			if ( $secret && strlen( $code ) === 6 && false !== $this->totp_verify( $secret, $code ) ) {
 				update_user_meta( $user_id, self::META_ACTIVE, '1' );
 				$this->issue_backup_codes( $user_id );
 			}
@@ -548,13 +563,13 @@ class MT_Sec_Two_Factor {
 	 *
 	 * @param string $secret Secret.
 	 * @param string $code   Mã người dùng nhập.
-	 * @return bool
+	 * @return int|false Bước thời gian khớp, hoặc false.
 	 */
 	private function totp_verify( $secret, $code ) {
 		$counter = (int) floor( time() / 30 );
 		for ( $o = -1; $o <= 1; $o++ ) {
 			if ( hash_equals( $this->totp_code( $secret, $counter + $o ), (string) $code ) ) {
-				return true;
+				return $counter + $o;
 			}
 		}
 		return false;

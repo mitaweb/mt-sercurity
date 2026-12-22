@@ -7,10 +7,10 @@ Bộ plugin bảo mật toàn diện, **nhẹ và nhanh** cho WordPress. Tự tr
 | # | Tính năng | Mô tả |
 |---|-----------|-------|
 | 1 | 🔥 **Tường lửa (WAF)** | Chặn SQL Injection, XSS, Path Traversal/LFI, truy cập file nhạy cảm (`.env`, `.git`, `wp-config.php`), bot quét lỗ hổng (sqlmap, wpscan, nikto…). |
-| 2 | 🔒 **Chống brute-force** | Đăng nhập sai N lần (mặc định 3) → khóa IP; tái phạm khóa lâu hơn. |
+| 2 | 🔒 **Chống brute-force** | Đăng nhập sai N lần (mặc định 3) → khóa IP (khi khóa không kiểm tra mật khẩu nữa); tái phạm khóa lâu hơn; **khóa theo tài khoản** chống botnet nhiều IP; **thiết bị tin cậy** để chủ site vẫn vào được khi bị dò. |
 | 3 | 🔐 **Đăng nhập 2 lớp (2FA)** | App xác thực **TOTP** (Google Authenticator/Authy, chuẩn RFC 6238) hoặc **OTP email**, kèm **mã dự phòng** dùng một lần. |
 | 4 | 🚪 **Đổi đường dẫn đăng nhập** | Ẩn `wp-login.php` & `/wp-admin` với khách, chỉ vào qua slug tùy chỉnh. |
-| 5 | 🛡️ **Gia cố hệ thống** | Ẩn version WP, tắt XML-RPC & Pingback, chặn dò username, ẩn user REST API, cấm sửa file, chặn `readme.html`/`license.txt`. |
+| 5 | 🛡️ **Gia cố hệ thống** | Ẩn version WP, tắt XML-RPC & Pingback, chặn dò username (`?author=N`, sitemap tác giả, oEmbed, lỗi đăng nhập/quên mật khẩu chung chung), ẩn user REST API, cấm sửa file, tắt Application Passwords. |
 | 6 | 💬 **Chống spam bình luận** | Honeypot, kiểm tra thời gian gửi, giới hạn số link, lọc từ khóa. |
 | 7 | 👤 **Bảo vệ tài khoản** | Chặn đăng ký mới, **phát hiện tài khoản admin ẩn** (dò thẳng trong DB), cảnh báo email khi có admin mới, **tự hạ quyền admin do kẻ lạ tạo** (chống leo thang đặc quyền). |
 | 8 | 🧬 **Chống mã độc & cài cắm** | Chỉ admin đã duyệt được cài plugin/theme; khóa siteurl/home/admin_email/default_role trước kẻ lạ; chặn PHP trong uploads; chặn upload webshell; **quét hằng ngày** file lõi & plugin (checksum WordPress.org), webshell, backdoor mu-plugins, plugin tự ẩn; nhật ký & email cảnh báo. |

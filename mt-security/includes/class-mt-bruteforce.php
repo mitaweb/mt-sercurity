@@ -1,7 +1,14 @@
 <?php
 /**
- * Giới hạn đăng nhập: đếm số lần sai theo IP, khóa IP khi vượt ngưỡng.
- * Dùng transient (tận dụng object cache nếu có) -> nhanh, không truy vấn nặng.
+ * Chống dò mật khẩu (brute-force).
+ *
+ * - Khóa theo IP: sai quá N lần -> khóa, tái phạm -> khóa dài.
+ * - Khóa theo TÀI KHOẢN: chống tấn công phân tán (botnet đổi IP liên tục dò 1 tài khoản).
+ * - Khi bị khóa, WordPress KHÔNG kiểm tra mật khẩu nữa (không lộ mật khẩu đúng qua
+ *   phản hồi khác biệt, không lọt sang bước 2FA).
+ * - "Thiết bị tin cậy": trình duyệt đã từng đăng nhập thành công nhận một cookie ký HMAC,
+ *   nên chủ site vẫn đăng nhập được khi IP/tài khoản đang bị kẻ khác dò.
+ * - Áp dụng cho mọi đường dùng bộ lọc `authenticate` (form đăng nhập, XML-RPC...).
  *
  * @package MT_Security
  */
@@ -12,12 +19,22 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class MT_Sec_Bruteforce {
 
+	const DEVICE_COOKIE = 'mt_sec_td';
+	const DEVICE_DAYS   = 180;
+
 	/**
 	 * Cấu hình.
 	 *
 	 * @var array
 	 */
 	private $s;
+
+	/**
+	 * Lý do request hiện tại bị chặn ('' = không chặn).
+	 *
+	 * @var string
+	 */
+	private $blocked = '';
 
 	/**
 	 * Constructor.
@@ -32,159 +49,221 @@ class MT_Sec_Bruteforce {
 	 * Chạy module.
 	 */
 	public function run() {
-		// Chặn rất sớm trong quá trình xác thực nếu IP đang bị khóa.
-		add_filter( 'authenticate', array( $this, 'check_lockout' ), 30, 1 );
-		// Đếm khi đăng nhập thất bại.
+		add_filter( 'authenticate', array( $this, 'gate' ), 1, 3 );           // Trước khi kiểm tra mật khẩu.
+		add_filter( 'authenticate', array( $this, 'enforce' ), PHP_INT_MAX, 3 ); // Chốt chặn cuối.
 		add_action( 'wp_login_failed', array( $this, 'on_failed' ), 10, 1 );
-		// Reset bộ đếm khi đăng nhập thành công.
 		add_action( 'wp_login', array( $this, 'on_success' ), 10, 2 );
 	}
 
-	/**
-	 * Khóa transient của IP.
-	 *
-	 * @param string $ip IP.
-	 * @return string
-	 */
-	private function attempts_key( $ip ) {
-		return 'mt_sec_bf_' . md5( $ip );
+	/* ------------------------------------------------------------------
+	 * Khóa lưu trữ
+	 * ---------------------------------------------------------------- */
+
+	private function ip() {
+		return MT_Security::get_ip( ! empty( $this->s['fw_trust_proxy'] ) );
+	}
+
+	private function key( $type, $id ) {
+		return 'mt_sec_' . $type . '_' . md5( (string) $id );
 	}
 
 	/**
-	 * Khóa lockout của IP.
+	 * Tìm user theo tên đăng nhập hoặc email (chỉ user có thật mới có bộ đếm riêng,
+	 * tránh kẻ tấn công rải tên ngẫu nhiên làm phình bảng options).
 	 *
-	 * @param string $ip IP.
-	 * @return string
+	 * @param string $username Tên đã nhập.
+	 * @return WP_User|false
 	 */
-	private function lock_key( $ip ) {
-		return 'mt_sec_lock_' . md5( $ip );
+	private function find_user( $username ) {
+		$username = trim( (string) $username );
+		if ( '' === $username ) {
+			return false;
+		}
+		$user = get_user_by( 'login', $username );
+		if ( ! $user && is_email( $username ) ) {
+			$user = get_user_by( 'email', $username );
+		}
+		return $user;
+	}
+
+	private function lock_left( $type, $id ) {
+		$until = (int) get_transient( $this->key( $type . '_lock', $id ) );
+		return $until > time() ? $until - time() : 0;
+	}
+
+	/* ------------------------------------------------------------------
+	 * Thiết bị tin cậy
+	 * ---------------------------------------------------------------- */
+
+	private function device_sig( $user, $exp ) {
+		// Gắn với mật khẩu hiện tại: đổi mật khẩu -> mọi cookie cũ mất hiệu lực.
+		$frag = substr( (string) $user->user_pass, 8, 8 );
+		return hash_hmac( 'sha256', $user->ID . '|' . $exp . '|' . $frag, wp_hash( 'mt_sec_trusted_device', 'auth' ) );
 	}
 
 	/**
-	 * Khóa đếm số lần bị khóa (để tăng thời gian khóa khi tái phạm).
+	 * Trình duyệt này đã được tin cậy cho user này chưa.
 	 *
-	 * @param string $ip IP.
-	 * @return string
+	 * @param WP_User $user User.
+	 * @return bool
 	 */
-	private function strikes_key( $ip ) {
-		return 'mt_sec_strikes_' . md5( $ip );
+	private function is_trusted_device( $user ) {
+		if ( ! $user || empty( $_COOKIE[ self::DEVICE_COOKIE ] ) ) {
+			return false;
+		}
+		$parts = explode( '|', (string) wp_unslash( $_COOKIE[ self::DEVICE_COOKIE ] ) );
+		if ( 3 !== count( $parts ) || (int) $parts[0] !== (int) $user->ID || (int) $parts[1] < time() ) {
+			return false;
+		}
+		return hash_equals( $this->device_sig( $user, (int) $parts[1] ), $parts[2] );
 	}
 
+	private function remember_device( $user ) {
+		if ( headers_sent() ) {
+			return;
+		}
+		$exp   = time() + self::DEVICE_DAYS * DAY_IN_SECONDS;
+		$value = $user->ID . '|' . $exp . '|' . $this->device_sig( $user, $exp );
+		setcookie(
+			self::DEVICE_COOKIE,
+			$value,
+			array(
+				'expires'  => $exp,
+				'path'     => COOKIEPATH ? COOKIEPATH : '/',
+				'domain'   => COOKIE_DOMAIN ? COOKIE_DOMAIN : '',
+				'secure'   => is_ssl(),
+				'httponly' => true,
+				'samesite' => 'Lax',
+			)
+		);
+	}
+
+	/* ------------------------------------------------------------------
+	 * Luồng xác thực
+	 * ---------------------------------------------------------------- */
+
 	/**
-	 * Chặn xác thực nếu IP đang bị khóa.
+	 * Trước khi WordPress kiểm tra mật khẩu: nếu đang bị khóa thì bỏ hẳn bước kiểm tra.
 	 *
-	 * @param mixed $user User hoặc WP_Error.
+	 * @param mixed  $user     User/WP_Error/null.
+	 * @param string $username Tên đăng nhập.
+	 * @param string $password Mật khẩu.
 	 * @return mixed
 	 */
-	public function check_lockout( $user ) {
-		// Không can thiệp khi không phải request đăng nhập (vd: cookie auth).
-		if ( empty( $_POST['log'] ) && empty( $_POST['pwd'] ) ) {
+	public function gate( $user, $username = '', $password = '' ) {
+		$this->blocked = '';
+		if ( '' === (string) $username && '' === (string) $password ) {
+			return $user; // Không phải lần thử mật khẩu (vd: kiểm tra cookie).
+		}
+
+		$ip = $this->ip();
+		if ( MT_Security::is_whitelisted_ip( $ip, $this->s ) ) {
 			return $user;
 		}
 
-		// Mật khẩu ĐÚNG (đã được xác thực ở priority trước) -> cho chính chủ đăng
-		// nhập kể cả khi IP đang bị khóa. Cơ chế khóa chỉ nhằm chặn việc DÒ mật
-		// khẩu SAI, không nên chặn người đã nhập đúng (2FA vẫn áp dụng nếu bật).
-		if ( $user instanceof WP_User ) {
-			return $user;
+		$target = $this->find_user( $username );
+		if ( $target && $this->is_trusted_device( $target ) ) {
+			return $user; // Chính chủ trên trình duyệt quen.
 		}
 
-		$ip = MT_Security::get_ip( ! empty( $this->s['fw_trust_proxy'] ) );
-
-		// IP tin cậy (whitelist) -> không bao giờ bị khóa.
-		if ( $this->is_whitelisted( $ip ) ) {
-			return $user;
+		$left = max( $this->lock_left( 'ip', $ip ), $target ? $this->lock_left( 'user', $target->ID ) : 0 );
+		if ( $left > 0 ) {
+			$this->blocked = (string) ceil( $left / 60 );
+			remove_filter( 'authenticate', 'wp_authenticate_username_password', 20 );
+			remove_filter( 'authenticate', 'wp_authenticate_email_password', 20 );
+			remove_filter( 'authenticate', 'wp_authenticate_application_password', 20 );
 		}
-
-		$until = get_transient( $this->lock_key( $ip ) );
-
-		if ( $until && $until > time() ) {
-			$minutes = ceil( ( $until - time() ) / 60 );
-			return new WP_Error(
-				'mt_sec_locked',
-				sprintf(
-					/* translators: %d: số phút còn lại */
-					__( '<strong>Bị khóa:</strong> Bạn đã đăng nhập sai quá nhiều lần. Vui lòng thử lại sau %d phút.', 'mt-security' ),
-					(int) $minutes
-				)
-			);
-		}
-
 		return $user;
 	}
 
 	/**
-	 * Xử lý khi đăng nhập sai.
+	 * Chốt chặn cuối: request đã bị khóa thì luôn trả lỗi, bất kể bộ lọc khác trả gì.
+	 *
+	 * @param mixed $user User/WP_Error/null.
+	 * @return mixed
+	 */
+	public function enforce( $user ) {
+		if ( '' === $this->blocked ) {
+			return $user;
+		}
+		return new WP_Error(
+			'mt_sec_locked',
+			sprintf(
+				/* translators: %d: số phút còn lại */
+				__( '<strong>Bị khóa:</strong> Có quá nhiều lần đăng nhập sai. Vui lòng thử lại sau %d phút.', 'mt-security' ),
+				(int) $this->blocked
+			)
+		);
+	}
+
+	/**
+	 * Đăng nhập sai.
 	 *
 	 * @param string $username Tên đăng nhập đã thử.
 	 */
 	public function on_failed( $username ) {
-		$ip = MT_Security::get_ip( ! empty( $this->s['fw_trust_proxy'] ) );
-
-		// IP tin cậy -> không đếm, không khóa.
-		if ( $this->is_whitelisted( $ip ) ) {
+		if ( '' !== $this->blocked ) {
+			return; // Đang khóa: không đếm thêm (không kéo dài khóa vô hạn).
+		}
+		$ip = $this->ip();
+		if ( MT_Security::is_whitelisted_ip( $ip, $this->s ) ) {
 			return;
 		}
 
-		$max         = max( 1, (int) $this->s['bf_max_attempts'] );
-		$lock_min    = max( 1, (int) $this->s['bf_lockout_minutes'] );
-		$window      = $lock_min * 60; // Cửa sổ đếm = thời gian khóa.
+		$max      = max( 1, (int) $this->s['bf_max_attempts'] );
+		$lock_min = max( 1, (int) $this->s['bf_lockout_minutes'] );
 
-		$attempts = (int) get_transient( $this->attempts_key( $ip ) );
-		$attempts++;
-		set_transient( $this->attempts_key( $ip ), $attempts, $window );
-
+		// 1) Theo IP.
+		$attempts = (int) get_transient( $this->key( 'bf', $ip ) ) + 1;
+		set_transient( $this->key( 'bf', $ip ), $attempts, $lock_min * MINUTE_IN_SECONDS );
 		if ( $attempts >= $max ) {
-			// Tăng số lần bị khóa (strike) -> tái phạm thì khóa lâu hơn.
-			$strikes = (int) get_transient( $this->strikes_key( $ip ) );
-			$strikes++;
-			set_transient( $this->strikes_key( $ip ), $strikes, DAY_IN_SECONDS );
+			$strikes = (int) get_transient( $this->key( 'strikes', $ip ) ) + 1;
+			set_transient( $this->key( 'strikes', $ip ), $strikes, DAY_IN_SECONDS );
 
-			$threshold = max( 1, (int) $this->s['bf_long_threshold'] );
-			if ( $strikes >= $threshold && ! empty( $this->s['bf_long_lockout'] ) ) {
-				$duration = (int) $this->s['bf_long_lockout'] * HOUR_IN_SECONDS; // Khóa dài.
-			} else {
-				$duration = $lock_min * 60;
+			$long     = ! empty( $this->s['bf_long_lockout'] ) && $strikes >= max( 1, (int) $this->s['bf_long_threshold'] );
+			$duration = $long ? (int) $this->s['bf_long_lockout'] * HOUR_IN_SECONDS : $lock_min * MINUTE_IN_SECONDS;
+
+			set_transient( $this->key( 'ip_lock', $ip ), time() + $duration, $duration );
+			delete_transient( $this->key( 'bf', $ip ) );
+			update_option( 'mt_sec_bf_locks', (int) get_option( 'mt_sec_bf_locks', 0 ) + 1, false );
+		}
+
+		// 2) Theo tài khoản (chống dò phân tán qua nhiều IP). Ngưỡng cao hơn để
+		// người ngoài khó cố ý khóa tài khoản; chủ site vẫn vào được bằng thiết bị tin cậy.
+		$target = $this->find_user( $username );
+		if ( $target ) {
+			$u_max = max( 10, $max * 3 );
+			$count = (int) get_transient( $this->key( 'ubf', $target->ID ) ) + 1;
+			set_transient( $this->key( 'ubf', $target->ID ), $count, HOUR_IN_SECONDS );
+			if ( $count >= $u_max ) {
+				$duration = max( 15, $lock_min ) * MINUTE_IN_SECONDS;
+				set_transient( $this->key( 'user_lock', $target->ID ), time() + $duration, $duration );
+				delete_transient( $this->key( 'ubf', $target->ID ) );
+				if ( class_exists( 'MT_Sec_Integrity' ) ) {
+					MT_Sec_Integrity::record( 'account_locked', $target->user_login );
+				}
 			}
-
-			set_transient( $this->lock_key( $ip ), time() + $duration, $duration );
-			delete_transient( $this->attempts_key( $ip ) );
-
-			// Đếm tổng số lần khóa (thống kê hiển thị).
-			$total = (int) get_option( 'mt_sec_bf_locks', 0 );
-			update_option( 'mt_sec_bf_locks', $total + 1, false );
 		}
 	}
 
 	/**
-	 * Reset khi đăng nhập thành công.
+	 * Đăng nhập thành công.
 	 *
 	 * @param string  $user_login Tên đăng nhập.
-	 * @param WP_User $user       Đối tượng user.
+	 * @param WP_User $user       User.
 	 */
 	public function on_success( $user_login, $user ) {
-		$ip = MT_Security::get_ip( ! empty( $this->s['fw_trust_proxy'] ) );
-		delete_transient( $this->attempts_key( $ip ) );
-		delete_transient( $this->lock_key( $ip ) );
-		delete_transient( $this->strikes_key( $ip ) );
-	}
+		delete_transient( $this->key( 'ubf', $user->ID ) );
+		$this->remember_device( $user );
 
-	/**
-	 * IP có trong danh sách tin cậy không (dùng chung với tường lửa).
-	 *
-	 * @param string $ip IP.
-	 * @return bool
-	 */
-	private function is_whitelisted( $ip ) {
-		if ( empty( $this->s['fw_whitelist_ips'] ) ) {
-			return false;
+		// Chỉ admin ĐÃ DUYỆT mới xóa được bộ đếm của IP. Nếu không, kẻ tấn công có một tài
+		// khoản thường (vd đăng ký thành viên) sẽ đăng nhập xen kẽ để reset bộ đếm mãi mãi.
+		require_once MT_SEC_DIR . 'includes/class-mt-user-guard.php';
+		if ( MT_Sec_User_Guard::has_baseline() && MT_Sec_User_Guard::is_authorized( $user->ID ) ) {
+			$ip = $this->ip();
+			delete_transient( $this->key( 'bf', $ip ) );
+			delete_transient( $this->key( 'ip_lock', $ip ) );
+			delete_transient( $this->key( 'strikes', $ip ) );
 		}
-		foreach ( preg_split( '/[\r\n,]+/', $this->s['fw_whitelist_ips'] ) as $entry ) {
-			$entry = trim( $entry );
-			if ( '' !== $entry && $entry === $ip ) {
-				return true;
-			}
-		}
-		return false;
 	}
 }

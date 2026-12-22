@@ -129,7 +129,7 @@ class MT_Sec_Admin {
 		$bools = array(
 			'firewall', 'hardening', 'antispam', 'brute_force', 'custom_login', 'two_factor', 'user_guard',
 			'hide_wp_version', 'disable_xmlrpc', 'disable_file_edit', 'block_user_enum',
-			'disable_rest_users', 'remove_readme',
+			'disable_rest_users', 'disable_app_passwords',
 			'spam_honeypot', 'spam_block_keywords',
 			'fw_block_bad_agents', 'fw_block_sqli', 'fw_block_xss', 'fw_protect_files', 'fw_trust_proxy',
 			'block_registration', 'guard_admins', 'block_new_admins', 'block_anon_admins',
@@ -272,9 +272,9 @@ class MT_Sec_Admin {
 					$this->checkbox( 'hide_wp_version', __( 'Ẩn phiên bản WordPress', 'mt-security' ) );
 					$this->checkbox( 'disable_xmlrpc', __( 'Tắt XML-RPC & Pingback', 'mt-security' ) );
 					$this->checkbox( 'disable_file_edit', __( 'Cấm sửa file theme/plugin trong admin', 'mt-security' ) );
-					$this->checkbox( 'block_user_enum', __( 'Chặn dò username (?author=N)', 'mt-security' ) );
+					$this->checkbox( 'block_user_enum', __( 'Chặn dò username', 'mt-security' ), __( '?author=N, sitemap tác giả, oEmbed, và thông báo lỗi đăng nhập/quên mật khẩu chung chung (không lộ tài khoản có tồn tại hay không).', 'mt-security' ) );
 					$this->checkbox( 'disable_rest_users', __( 'Ẩn danh sách user qua REST API', 'mt-security' ) );
-					$this->checkbox( 'remove_readme', __( 'Chặn readme.html & license.txt', 'mt-security' ) );
+					$this->checkbox( 'disable_app_passwords', __( 'Tắt Application Passwords', 'mt-security' ), __( 'Mật khẩu ứng dụng đăng nhập qua REST/XML-RPC mà không cần 2FA — hacker hay tạo để làm cửa hậu. Chỉ tắt mục này nếu bạn dùng app di động/Zapier kết nối website.', 'mt-security' ) );
 					?>
 				</td></tr></table>
 
@@ -340,10 +340,10 @@ class MT_Sec_Admin {
 					$this->checkbox( 'fw_protect_files', __( 'Bảo vệ file nhạy cảm (.env, .git, wp-config...)', 'mt-security' ) );
 					$this->checkbox( 'fw_block_uploads', __( 'Chặn upload webshell', 'mt-security' ), __( 'Chặn file .php/.phtml/.phar (kể cả đuôi kép shell.php.jpg), .htaccess, .user.ini và ảnh giả chứa mã PHP — chống các lỗ hổng upload tùy ý.', 'mt-security' ) );
 					$this->checkbox( 'fw_block_rce', __( 'Chặn thực thi mã từ xa (RCE) & PHP Object Injection', 'mt-security' ) );
-					$this->checkbox( 'fw_trust_proxy', __( 'Đang dùng Cloudflare/Proxy tin cậy', 'mt-security' ), __( 'Bật để lấy đúng IP khách từ header proxy.', 'mt-security' ) );
+					$this->checkbox( 'fw_trust_proxy', __( 'Đang dùng Cloudflare/Proxy tin cậy', 'mt-security' ), __( 'Bật để lấy đúng IP khách từ header proxy. Header chỉ được tin khi kết nối đến từ Cloudflare hoặc proxy nội bộ (127.0.0.1/mạng LAN) — chống giả mạo IP.', 'mt-security' ) );
 					?>
 					<p><label><strong><?php esc_html_e( 'IP tin cậy (bỏ qua tường lửa) — mỗi dòng một IP:', 'mt-security' ); ?></strong><br>
-					<textarea name="<?php echo esc_attr( MT_SEC_OPTION ); ?>[fw_whitelist_ips]" rows="4" class="large-text code" placeholder="VD: 123.45.67.89"><?php echo esc_textarea( $this->s['fw_whitelist_ips'] ); ?></textarea></label></p>
+					<textarea name="<?php echo esc_attr( MT_SEC_OPTION ); ?>[fw_whitelist_ips]" rows="4" class="large-text code" placeholder="VD: 123.45.67.89 hoặc 203.0.113.0/24 (mỗi dòng một IP / dải)"><?php echo esc_textarea( $this->s['fw_whitelist_ips'] ); ?></textarea></label></p>
 					<p class="description"><?php esc_html_e( 'IP hiện tại của bạn:', 'mt-security' ); ?> <code><?php echo esc_html( MT_Security::get_ip( ! empty( $this->s['fw_trust_proxy'] ) ) ); ?></code></p>
 				</td></tr></table>
 

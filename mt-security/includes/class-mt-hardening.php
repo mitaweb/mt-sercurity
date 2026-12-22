@@ -67,16 +67,26 @@ class MT_Sec_Hardening {
 			add_action( 'template_redirect', array( $this, 'block_author_scan' ) );
 			// Bỏ chỉ mục ID tác giả ở comment.
 			add_filter( 'redirect_canonical', array( $this, 'block_author_canonical' ), 10, 2 );
+			// Sitemap /wp-sitemap-users-1.xml liệt kê toàn bộ tác giả -> gỡ.
+			add_filter( 'wp_sitemaps_add_provider', array( $this, 'drop_users_sitemap' ), 10, 2 );
+			// oEmbed (/wp-json/oembed/...) trả tên & link tác giả -> gỡ.
+			add_filter( 'oembed_response_data', array( $this, 'strip_oembed_author' ), 10, 1 );
+			// Thông báo lỗi đăng nhập chung chung: không cho biết username/email có tồn tại.
+			add_filter( 'authenticate', array( $this, 'generic_login_error' ), 98, 1 );
+			// Quên mật khẩu: không báo "không có tài khoản này".
+			add_action( 'lostpassword_post', array( $this, 'hide_lostpassword_miss' ), 10, 2 );
+		}
+
+		// ----- Tắt Application Passwords -----
+		// Mật khẩu ứng dụng đăng nhập REST/XML-RPC KHÔNG qua 2FA & khóa IP; hacker hay tạo
+		// một cái làm cửa hậu sau khi chiếm được admin. Hầu hết website không cần.
+		if ( ! empty( $this->s['disable_app_passwords'] ) ) {
+			add_filter( 'wp_is_application_passwords_available', '__return_false' );
 		}
 
 		// ----- Ẩn user qua REST API -----
 		if ( ! empty( $this->s['disable_rest_users'] ) ) {
 			add_filter( 'rest_endpoints', array( $this, 'disable_rest_user_endpoints' ) );
-		}
-
-		// ----- Chặn truy cập readme.html / license.txt (lộ version) -----
-		if ( ! empty( $this->s['remove_readme'] ) ) {
-			add_action( 'init', array( $this, 'block_readme_files' ), 1 );
 		}
 	}
 
@@ -140,8 +150,9 @@ class MT_Sec_Hardening {
 			return;
 		}
 		if ( isset( $_GET['author'] ) && ! empty( $_GET['author'] ) ) {
-			// Nếu là số -> đây là kiểu dò username.
-			if ( preg_match( '/^\d+$/', trim( $_GET['author'] ) ) ) {
+			// Số (kể cả dạng mảng author[]=1) -> đây là kiểu dò username.
+			$a = is_array( $_GET['author'] ) ? reset( $_GET['author'] ) : $_GET['author'];
+			if ( ! is_scalar( $a ) || preg_match( '/^\s*-?\d+/', (string) $a ) ) {
 				wp_safe_redirect( home_url(), 301 );
 				exit;
 			}
@@ -182,13 +193,62 @@ class MT_Sec_Hardening {
 	}
 
 	/**
-	 * Chặn truy cập readme.html và license.txt.
+	 * Gỡ sitemap người dùng.
+	 *
+	 * @param WP_Sitemaps_Provider|false $provider Provider.
+	 * @param string                     $name     Tên.
+	 * @return WP_Sitemaps_Provider|false
 	 */
-	public function block_readme_files() {
-		$uri = isset( $_SERVER['REQUEST_URI'] ) ? strtolower( $_SERVER['REQUEST_URI'] ) : '';
-		if ( false !== strpos( $uri, '/readme.html' ) || false !== strpos( $uri, '/license.txt' ) ) {
-			status_header( 403 );
-			exit( '403 Forbidden' );
+	public function drop_users_sitemap( $provider, $name ) {
+		return 'users' === $name ? false : $provider;
+	}
+
+	/**
+	 * Gỡ tên & link tác giả khỏi dữ liệu oEmbed.
+	 *
+	 * @param array $data Dữ liệu.
+	 * @return array
+	 */
+	public function strip_oembed_author( $data ) {
+		unset( $data['author_name'], $data['author_url'] );
+		return $data;
+	}
+
+	/**
+	 * Gộp các lỗi "sai username / sai email / sai mật khẩu" thành một thông báo.
+	 *
+	 * @param mixed $user User/WP_Error/null.
+	 * @return mixed
+	 */
+	public function generic_login_error( $user ) {
+		if ( ! is_wp_error( $user ) ) {
+			return $user;
 		}
+		$codes = array( 'invalid_username', 'invalid_email', 'incorrect_password' );
+		if ( array_intersect( $user->get_error_codes(), $codes ) ) {
+			return new WP_Error(
+				'mt_sec_invalid_login',
+				__( '<strong>Lỗi:</strong> Tên đăng nhập hoặc mật khẩu không đúng.', 'mt-security' )
+			);
+		}
+		return $user;
+	}
+
+	/**
+	 * Quên mật khẩu với tài khoản không tồn tại: chuyển về trang "đã gửi email" như bình thường.
+	 *
+	 * @param WP_Error      $errors    Lỗi.
+	 * @param WP_User|false $user_data User tìm được.
+	 */
+	public function hide_lostpassword_miss( $errors, $user_data = false ) {
+		if ( $user_data || is_admin() || ! isset( $_POST['user_login'] ) || ! is_wp_error( $errors ) ) {
+			return;
+		}
+		// Chỉ còn lỗi "không có tài khoản" (hoặc chưa có lỗi) -> giả như đã gửi.
+		if ( array_diff( $errors->get_error_codes(), array( 'invalid_email', 'invalidcombo' ) ) ) {
+			return;
+		}
+		wp_safe_redirect( add_query_arg( 'checkemail', 'confirm', wp_login_url() ) );
+		exit;
 	}
 }

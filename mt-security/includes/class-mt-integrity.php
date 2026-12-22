@@ -471,6 +471,17 @@ class MT_Sec_Integrity {
 	}
 
 	/**
+	 * Ghi nhật ký từ module khác (không cần giữ instance).
+	 *
+	 * @param string $event  Mã sự kiện.
+	 * @param string $detail Chi tiết.
+	 * @param bool   $email  Gửi email cảnh báo.
+	 */
+	public static function record( $event, $detail, $email = false ) {
+		( new self( mt_security()->get_settings() ) )->log( $event, $detail, $email );
+	}
+
+	/**
 	 * Nhãn sự kiện.
 	 *
 	 * @return array
@@ -492,6 +503,7 @@ class MT_Sec_Integrity {
 			'admin_blocked'    => __( 'ĐÃ CHẶN tạo/nâng quyền admin trái phép', 'mt-security' ),
 			'scan_issues'      => __( 'Quét phát hiện dấu hiệu mã độc', 'mt-security' ),
 			'update_rejected'  => __( 'ĐÃ HỦY cập nhật MT Security: gói không khớp SHA-256', 'mt-security' ),
+			'account_locked'   => __( 'Tạm khóa đăng nhập tài khoản (bị dò mật khẩu từ nhiều IP)', 'mt-security' ),
 		);
 	}
 
@@ -502,9 +514,7 @@ class MT_Sec_Integrity {
 	 * @param string[] $lines   Nội dung.
 	 */
 	public function mail( $subject, $lines ) {
-		$to   = ! empty( $this->s['guard_alert_email'] ) ? $this->s['guard_alert_email'] : get_option( 'admin_email' );
-		$site = wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES );
-		wp_mail( $to, '[' . $site . '] ' . $subject, implode( "\n", $lines ) );
+		MT_Security::alert_mail( $this->s, $subject, $lines );
 	}
 
 	/**

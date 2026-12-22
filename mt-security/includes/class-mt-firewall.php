@@ -43,7 +43,7 @@ class MT_Sec_Firewall {
 		$ip = MT_Security::get_ip( ! empty( $this->s['fw_trust_proxy'] ) );
 
 		// IP trong whitelist -> bỏ qua tường lửa.
-		if ( $this->is_whitelisted( $ip ) ) {
+		if ( MT_Security::is_whitelisted_ip( $ip, $this->s ) ) {
 			return;
 		}
 
@@ -197,25 +197,6 @@ class MT_Sec_Firewall {
 		return false;
 	}
 
-	/**
-	 * IP có trong whitelist?
-	 *
-	 * @param string $ip IP.
-	 * @return bool
-	 */
-	private function is_whitelisted( $ip ) {
-		if ( empty( $this->s['fw_whitelist_ips'] ) ) {
-			return false;
-		}
-		$list = preg_split( '/[\r\n,]+/', $this->s['fw_whitelist_ips'] );
-		foreach ( $list as $entry ) {
-			$entry = trim( $entry );
-			if ( '' !== $entry && $entry === $ip ) {
-				return true;
-			}
-		}
-		return false;
-	}
 
 	/**
 	 * User-agent độc hại / rỗng đáng ngờ.

@@ -189,7 +189,7 @@ final class MT_Security {
 			'disable_file_edit'     => 1,
 			'block_user_enum'       => 1,
 			'disable_rest_users'    => 1,
-			'remove_readme'         => 1,
+			'disable_app_passwords' => 1,    // Tắt Application Passwords (vượt 2FA/khóa IP, hacker dùng làm cửa hậu).
 
 			// Chống spam.
 			'spam_honeypot'         => 1,
@@ -264,30 +264,116 @@ final class MT_Security {
 	}
 
 	/**
+	 * Dải IP của Cloudflare (https://www.cloudflare.com/ips/).
+	 */
+	const CLOUDFLARE_RANGES = array(
+		'173.245.48.0/20', '103.21.244.0/22', '103.22.200.0/22', '103.31.4.0/22', '141.101.64.0/18',
+		'108.162.192.0/18', '190.93.240.0/20', '188.114.96.0/20', '197.234.240.0/22', '198.41.128.0/17',
+		'162.158.0.0/15', '104.16.0.0/13', '104.24.0.0/14', '172.64.0.0/13', '131.0.72.0/22',
+		'2400:cb00::/32', '2606:4700::/32', '2803:f800::/32', '2405:b500::/32', '2405:8100::/32',
+		'2a06:98c0::/29', '2c0f:f248::/32',
+	);
+
+	/**
 	 * Lấy IP thật của khách (an toàn trước giả mạo).
+	 *
+	 * Header proxy (CF-Connecting-IP, X-Real-IP, X-Forwarded-For) CHỈ được tin khi kết nối
+	 * thật sự đến từ Cloudflare hoặc từ proxy nội bộ (127.0.0.1, mạng LAN). Nếu không, kẻ
+	 * tấn công gửi header giả để mạo danh IP whitelist hoặc đổi IP liên tục né khóa brute-force.
 	 *
 	 * @param bool $trust_proxy Có tin header proxy không.
 	 * @return string
 	 */
 	public static function get_ip( $trust_proxy = false ) {
-		$ip = isset( $_SERVER['REMOTE_ADDR'] ) ? $_SERVER['REMOTE_ADDR'] : '0.0.0.0';
+		$remote = isset( $_SERVER['REMOTE_ADDR'] ) ? trim( (string) $_SERVER['REMOTE_ADDR'] ) : '';
+		$remote = filter_var( $remote, FILTER_VALIDATE_IP ) ? $remote : '0.0.0.0';
+		if ( ! $trust_proxy ) {
+			return $remote;
+		}
 
-		if ( $trust_proxy ) {
-			// Chỉ dùng khi thật sự đứng sau proxy tin cậy (Cloudflare...).
-			$candidates = array( 'HTTP_CF_CONNECTING_IP', 'HTTP_X_REAL_IP', 'HTTP_X_FORWARDED_FOR' );
-			foreach ( $candidates as $h ) {
-				if ( ! empty( $_SERVER[ $h ] ) ) {
-					$parts = explode( ',', $_SERVER[ $h ] );
-					$maybe = trim( $parts[0] );
-					if ( filter_var( $maybe, FILTER_VALIDATE_IP ) ) {
-						$ip = $maybe;
-						break;
-					}
+		$from_cf    = self::ip_in_ranges( $remote, self::CLOUDFLARE_RANGES );
+		$from_local = ! filter_var( $remote, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE );
+		if ( ! $from_cf && ! $from_local ) {
+			return $remote; // Kết nối trực tiếp từ Internet -> bỏ qua mọi header tự khai.
+		}
+
+		$headers = $from_cf ? array( 'HTTP_CF_CONNECTING_IP' ) : array( 'HTTP_CF_CONNECTING_IP', 'HTTP_X_REAL_IP', 'HTTP_X_FORWARDED_FOR' );
+		foreach ( $headers as $h ) {
+			if ( empty( $_SERVER[ $h ] ) ) {
+				continue;
+			}
+			$parts = array_map( 'trim', explode( ',', (string) $_SERVER[ $h ] ) );
+			// X-Forwarded-For: client, proxy1, proxy2 — lấy IP công khai gần proxy nhất (phải sang trái),
+			// vì phần đầu chuỗi do client tự ghi được.
+			foreach ( array_reverse( $parts ) as $maybe ) {
+				if ( filter_var( $maybe, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE ) ) {
+					return $maybe;
 				}
 			}
 		}
+		return $remote;
+	}
 
-		return filter_var( $ip, FILTER_VALIDATE_IP ) ? $ip : '0.0.0.0';
+	/**
+	 * IP có thuộc một trong các dải CIDR không (IPv4 & IPv6).
+	 *
+	 * @param string   $ip     IP.
+	 * @param string[] $ranges Dải CIDR.
+	 * @return bool
+	 */
+	public static function ip_in_ranges( $ip, $ranges ) {
+		$bin = @inet_pton( $ip ); // phpcs:ignore
+		if ( false === $bin ) {
+			return false;
+		}
+		foreach ( $ranges as $cidr ) {
+			list( $net, $bits ) = array_pad( explode( '/', $cidr, 2 ), 2, null );
+			$nbin = @inet_pton( $net ); // phpcs:ignore
+			if ( false === $nbin || strlen( $nbin ) !== strlen( $bin ) ) {
+				continue;
+			}
+			$bits  = null === $bits ? strlen( $bin ) * 8 : (int) $bits;
+			$bytes = intdiv( $bits, 8 );
+			if ( substr( $bin, 0, $bytes ) !== substr( $nbin, 0, $bytes ) ) {
+				continue;
+			}
+			$rem = $bits % 8;
+			if ( 0 === $rem || ( ( ord( $bin[ $bytes ] ) ^ ord( $nbin[ $bytes ] ) ) & ( 0xff << ( 8 - $rem ) ) & 0xff ) === 0 ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * IP có trong danh sách tin cậy không (dùng chung cho tường lửa & chống brute-force).
+	 * Mỗi dòng một IP hoặc một dải CIDR (vd 203.0.113.0/24).
+	 *
+	 * @param string $ip       IP.
+	 * @param array  $settings Cấu hình.
+	 * @return bool
+	 */
+	public static function is_whitelisted_ip( $ip, $settings ) {
+		if ( empty( $settings['fw_whitelist_ips'] ) ) {
+			return false;
+		}
+		$list = array_filter( array_map( 'trim', preg_split( '/[\r\n,]+/', $settings['fw_whitelist_ips'] ) ) );
+		return in_array( $ip, $list, true ) || self::ip_in_ranges( $ip, array_filter( $list, function ( $e ) {
+			return false !== strpos( $e, '/' );
+		} ) );
+	}
+
+	/**
+	 * Gửi email cảnh báo bảo mật tới địa chỉ đã cấu hình (hoặc admin_email).
+	 *
+	 * @param array    $settings Cấu hình.
+	 * @param string   $subject  Tiêu đề (không kèm tên site).
+	 * @param string[] $lines    Nội dung từng dòng.
+	 */
+	public static function alert_mail( $settings, $subject, $lines ) {
+		$to   = ! empty( $settings['guard_alert_email'] ) ? $settings['guard_alert_email'] : get_option( 'admin_email' );
+		$site = wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES );
+		wp_mail( $to, '[' . $site . '] ' . $subject, implode( "\n", $lines ) );
 	}
 
 	/**

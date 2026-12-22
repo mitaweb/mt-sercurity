@@ -234,7 +234,7 @@ class MT_Sec_Updater {
 		if ( ! hash_equals( strtolower( $m['sha256'] ), (string) $hash ) ) {
 			@unlink( $file ); // phpcs:ignore
 			if ( class_exists( 'MT_Sec_Integrity' ) ) {
-				( new MT_Sec_Integrity( mt_security()->get_settings() ) )->log( 'update_rejected', 'sha256 ' . substr( (string) $hash, 0, 16 ) . '… ≠ ' . substr( $m['sha256'], 0, 16 ) . '…', true );
+				MT_Sec_Integrity::record( 'update_rejected', 'sha256 ' . substr( (string) $hash, 0, 16 ) . '… ≠ ' . substr( $m['sha256'], 0, 16 ) . '…', true );
 			}
 			return new WP_Error(
 				'mt_sec_bad_hash',

@@ -53,6 +53,8 @@ class MT_Sec_Login_Url {
 		add_filter( 'login_url', array( $this, 'login_url' ), 10, 3 );
 		add_filter( 'logout_url', array( $this, 'logout_url' ), 10, 2 );
 		add_filter( 'lostpassword_url', array( $this, 'login_url' ), 10, 3 );
+		// WordPress tự chuyển /login, /admin, /dashboard -> trang đăng nhập: làm lộ slug ẩn.
+		remove_action( 'template_redirect', 'wp_redirect_admin_locations', 1000 );
 	}
 
 	/**
@@ -83,6 +85,8 @@ class MT_Sec_Login_Url {
 		if ( $path === $this->slug ) {
 			// Đặt cờ để các filter biết ta đang ở trang đăng nhập hợp lệ.
 			$GLOBALS['mt_sec_login_ok'] = true;
+			// wp-login.php dùng nhiều biến toàn cục; nạp trong hàm thì phải khai báo trước.
+			global $error, $interim_login, $action, $user_login, $user, $redirect_to;
 			require_once ABSPATH . 'wp-login.php';
 			exit;
 		}
@@ -178,8 +182,15 @@ class MT_Sec_Login_Url {
 	 * @return string
 	 */
 	public function filter_redirect( $location, $status = 302 ) {
-		if ( false !== strpos( $location, 'wp-login.php' ) && false === strpos( $location, 'action=logout' ) ) {
-			$location = str_replace( 'wp-login.php', $this->slug, $location );
+		if ( false === strpos( $location, 'wp-login.php' ) || false !== strpos( $location, 'action=logout' ) ) {
+			return $location;
+		}
+		// Core đôi khi chuyển hướng TƯƠNG ĐỐI ('wp-login.php?checkemail=confirm' sau quên mật khẩu,
+		// '?checkemail=registered' sau đăng ký) -> dựng lại URL tuyệt đối tới slug, tránh 404.
+		$path = (string) wp_parse_url( $location, PHP_URL_PATH );
+		if ( 'wp-login.php' === basename( $path ) ) {
+			$query    = (string) wp_parse_url( $location, PHP_URL_QUERY );
+			$location = home_url( $this->slug . '/' ) . ( '' !== $query ? '?' . $query : '' );
 		}
 		return $location;
 	}

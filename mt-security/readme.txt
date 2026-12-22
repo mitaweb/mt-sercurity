@@ -4,7 +4,7 @@ Tags: security, firewall, 2fa, anti-spam, brute force, hide login, xmlrpc
 Requires at least: 5.3
 Tested up to: 6.7
 Requires PHP: 7.2
-Stable tag: 1.2.0
+Stable tag: 1.3.0
 License: GPLv2 or later
 
 Bộ bảo mật toàn diện, nhẹ và nhanh cho WordPress.
@@ -15,7 +15,7 @@ Bộ bảo mật toàn diện, nhẹ và nhanh cho WordPress.
 2. **Chống brute-force** – Sai mật khẩu N lần (mặc định 3) sẽ khóa IP theo thời gian; tái phạm bị khóa dài hơn.
 3. **Đăng nhập 2 lớp (2FA)** – Hai phương thức: **app xác thực (TOTP)** như Google Authenticator/Authy (chuẩn RFC 6238, tự triển khai, không phụ thuộc thư viện ngoài) hoặc **mã OTP qua email**. Kèm **mã dự phòng (backup codes)** dùng một lần khi mất thiết bị. Áp dụng theo vai trò.
 4. **Đổi đường dẫn đăng nhập** – Ẩn wp-login.php và /wp-admin với khách, chỉ vào được qua slug tùy chỉnh.
-5. **Gia cố hệ thống** – Ẩn version WP, tắt XML-RPC & Pingback, gỡ X-Pingback, chặn dò username, ẩn user REST API, cấm sửa file, chặn readme/license.
+5. **Gia cố hệ thống** – Ẩn version WP, tắt XML-RPC & Pingback, gỡ X-Pingback, chặn dò username (author, sitemap, oEmbed, lỗi đăng nhập chung chung), ẩn user REST API, cấm sửa file, tắt Application Passwords.
 6. **Chống spam bình luận** – Honeypot, kiểm tra thời gian gửi, giới hạn số link, lọc từ khóa. Không gọi dịch vụ ngoài.
 7. **Bảo vệ tài khoản (User Guard)** – Chặn tạo tài khoản mới (tắt đăng ký công khai), phát hiện **tài khoản quản trị ẩn** do malware tạo (dò thẳng trong DB), cảnh báo email khi có admin mới, và tùy chọn tự hạ quyền admin lạ.
 8. **Chống mã độc & cài cắm** – Dựa trên các chiến dịch hack WordPress 2025–2026: chỉ admin đã duyệt mới cài/kích hoạt plugin, theme, nâng quyền user; khóa siteurl/home/admin_email/default_role/plugin đang bật trước kẻ lạ; chặn chạy PHP trong uploads; quét hằng ngày (file lõi & plugin so checksum WordPress.org, webshell trong uploads, backdoor trong mu-plugins, plugin tự ẩn) và email cảnh báo; nhật ký cài đặt/cập nhật.
@@ -41,6 +41,20 @@ Bộ bảo mật toàn diện, nhẹ và nhanh cho WordPress.
 * Nếu dùng Cloudflare/Proxy, bật tùy chọn "Đang dùng Cloudflare/Proxy tin cậy" để lấy đúng IP và whitelist IP của bạn.
 
 == Changelog ==
+
+= 1.3.0 =
+Rà soát bảo mật toàn bộ plugin, vá lỗ hổng và dọn code thừa.
+* **Vá nghiêm trọng – khóa IP bị vượt qua:** trước đây IP đã bị khóa vẫn đăng nhập được nếu đoán đúng mật khẩu, nên kẻ dò mật khẩu chỉ cần thử tiếp. Nay khi bị khóa WordPress không kiểm tra mật khẩu nữa (không lộ mật khẩu đúng, không lọt sang bước 2FA). Chủ site vẫn vào được nhờ **thiết bị tin cậy**: trình duyệt đã đăng nhập thành công được nhớ 180 ngày bằng cookie ký HMAC, tự hết hiệu lực khi đổi mật khẩu.
+* **Vá – giả mạo IP qua header:** khi bật "Đang dùng Cloudflare/Proxy", header CF-Connecting-IP / X-Forwarded-For chỉ được tin khi kết nối thật sự đến từ Cloudflare hoặc proxy nội bộ. Trước đây ai cũng gửi header giả được để mạo danh IP whitelist (vượt tường lửa & khóa đăng nhập) hoặc đổi IP liên tục né khóa.
+* Mới: **khóa theo tài khoản** chống dò mật khẩu phân tán (botnet nhiều IP cùng dò một tài khoản), có ghi nhật ký.
+* Đăng nhập tài khoản thường không còn xóa được bộ đếm sai của IP (trước đây kẻ tấn công có 1 tài khoản thành viên đăng nhập xen kẽ để dò vô hạn).
+* 2FA: giới hạn 10 lần sai mã / 15 phút theo tài khoản (không reset khi đăng nhập lại để lấy phiên mới); mỗi mã TOTP chỉ dùng được một lần (chống dùng lại mã bị lộ).
+* Mới: **tắt Application Passwords** (mặc định bật) — mật khẩu ứng dụng vượt 2FA & khóa IP, hacker hay tạo để làm cửa hậu.
+* Chặn dò username mở rộng: gỡ sitemap tác giả (/wp-sitemap-users-1.xml), gỡ tên tác giả trong oEmbed, thông báo lỗi đăng nhập chung chung, quên mật khẩu không báo "không có tài khoản này", chặn biến thể ?author[]=1.
+* Đổi đường dẫn đăng nhập: /login, /admin, /dashboard không còn tự chuyển tới slug ẩn (trước đây làm lộ slug).
+* Danh sách IP tin cậy hỗ trợ dải CIDR (vd 203.0.113.0/24, IPv6).
+* Gỡ tính năng "Chặn readme.html & license.txt": các file này không còn chứa số phiên bản từ lâu nên không có tác dụng bảo mật.
+* Dọn code: gộp các hàm trùng lặp (kiểm tra IP tin cậy, gửi email cảnh báo, ghi nhật ký) về một chỗ.
 
 = 1.2.0 =
 * Mới: **nút "Cập nhật ngay"** cho chính MT Security, giống plugin trên WordPress.org — tự kiểm tra bản mới trên GitHub, hiện ở trang Plugins, Bảng tin → Cập nhật và đầu trang MT Security (kèm nút "Kiểm tra cập nhật", popup "Xem thay đổi"); hỗ trợ bật tự động cập nhật.
