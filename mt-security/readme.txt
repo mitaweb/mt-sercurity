@@ -4,7 +4,7 @@ Tags: security, firewall, 2fa, anti-spam, brute force, hide login, xmlrpc
 Requires at least: 5.3
 Tested up to: 6.7
 Requires PHP: 7.2
-Stable tag: 1.2.0
+Stable tag: 1.3.0
 License: GPLv2 or later
 
 Bộ bảo mật toàn diện, nhẹ và nhanh cho WordPress.
@@ -41,6 +41,12 @@ Bộ bảo mật toàn diện, nhẹ và nhanh cho WordPress.
 * Nếu dùng Cloudflare/Proxy, bật tùy chọn "Đang dùng Cloudflare/Proxy tin cậy" để lấy đúng IP và whitelist IP của bạn.
 
 == Changelog ==
+
+= 1.3.0 =
+* Mới: **2FA cho từng tài khoản** (menu MT Security → 2FA từng tài khoản): admin đã duyệt xem ai đã bật, tạo khóa mới, nhập khóa có sẵn, tạo mã dự phòng hoặc tắt 2FA khi người dùng mất điện thoại. Có ghi nhật ký; tắt 2FA thì gửi email cảnh báo.
+* Tài khoản đã bật app xác thực luôn bị hỏi mã khi đăng nhập, không phụ thuộc vai trò; ai cũng tự bật được trong Hồ sơ.
+* Sửa: số mã dự phòng hiện 1 khi thực tế chưa có mã nào.
+* Sửa: link "Mở trong app xác thực" trong Hồ sơ bấm không được.
 
 = 1.2.0 =
 * Mới: **nút "Cập nhật ngay"** cho chính MT Security, giống plugin trên WordPress.org — tự kiểm tra bản mới trên GitHub, hiện ở trang Plugins, Bảng tin → Cập nhật và đầu trang MT Security (kèm nút "Kiểm tra cập nhật", popup "Xem thay đổi"); hỗ trợ bật tự động cập nhật.

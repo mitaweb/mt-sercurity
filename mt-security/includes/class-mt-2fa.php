@@ -7,6 +7,9 @@
  *   - email: mã OTP gửi qua email.
  * Kèm MÃ DỰ PHÒNG (backup codes) dùng một lần khi mất thiết bị / không nhận được email.
  *
+ * Mỗi tài khoản có thể bật TOTP riêng: đã bật thì LUÔN bị hỏi mã khi đăng nhập, bất kể vai trò.
+ * Vai trò trong cài đặt = nhóm bắt buộc / được nhắc bật 2FA.
+ *
  * TOTP theo chuẩn RFC 6238, tự triển khai, không phụ thuộc thư viện ngoài.
  *
  * @package MT_Security
@@ -99,11 +102,68 @@ class MT_Sec_Two_Factor {
 	 * @return bool
 	 */
 	private function is_active( $user_id ) {
-		if ( 'email' === $this->method() ) {
-			return true;
-		}
+		return 'email' === $this->method() || self::has_totp( $user_id );
+	}
+
+	/**
+	 * Tài khoản đã bật app xác thực (TOTP) riêng chưa.
+	 *
+	 * @param int $user_id User ID.
+	 * @return bool
+	 */
+	public static function has_totp( $user_id ) {
 		return '1' === get_user_meta( $user_id, self::META_ACTIVE, true )
-			&& '' !== get_user_meta( $user_id, self::META_SECRET, true );
+			&& '' !== (string) get_user_meta( $user_id, self::META_SECRET, true );
+	}
+
+	/**
+	 * Số mã dự phòng còn lại.
+	 *
+	 * @param int $user_id User ID.
+	 * @return int
+	 */
+	public static function backup_count( $user_id ) {
+		return count( array_filter( (array) get_user_meta( $user_id, self::META_BACKUP, true ) ) );
+	}
+
+	/**
+	 * Chuẩn hóa khóa Base32 người dùng dán vào (bỏ khoảng trắng, gạch, dấu =).
+	 *
+	 * @param string $raw Khóa.
+	 * @return string Khóa sạch, '' nếu không hợp lệ (dưới 80 bit hoặc có ký tự lạ).
+	 */
+	public static function clean_secret( $raw ) {
+		$s = strtoupper( preg_replace( '/[\s\-=]+/', '', (string) $raw ) );
+		return preg_match( '/^[A-Z2-7]{16,128}$/', $s ) ? $s : '';
+	}
+
+	/**
+	 * Bật TOTP cho một tài khoản bằng khóa cho trước (khóa đổi -> bỏ mã dự phòng cũ).
+	 *
+	 * @param int    $user_id User ID.
+	 * @param string $secret  Khóa Base32.
+	 * @return bool
+	 */
+	public static function enable_user( $user_id, $secret ) {
+		$secret = self::clean_secret( $secret );
+		if ( '' === $secret ) {
+			return false;
+		}
+		update_user_meta( $user_id, self::META_SECRET, $secret );
+		update_user_meta( $user_id, self::META_ACTIVE, '1' );
+		delete_user_meta( $user_id, self::META_BACKUP );
+		return true;
+	}
+
+	/**
+	 * Tắt 2FA của một tài khoản.
+	 *
+	 * @param int $user_id User ID.
+	 */
+	public static function disable_user( $user_id ) {
+		delete_user_meta( $user_id, self::META_ACTIVE );
+		delete_user_meta( $user_id, self::META_SECRET );
+		delete_user_meta( $user_id, self::META_BACKUP );
 	}
 
 	private function pending_key( $token ) {
@@ -188,14 +248,16 @@ class MT_Sec_Two_Factor {
 		if ( ! empty( $_POST['mt_2fa_token'] ) ) {
 			return $user; // Đã ở bước xác minh.
 		}
-		if ( ! $this->needs_2fa( $user ) ) {
+		$own = self::has_totp( $user->ID );
+		if ( ! $own && ! $this->needs_2fa( $user ) ) {
 			return $user;
 		}
 
-		$method = $this->method();
+		// Tài khoản đã bật app xác thực riêng -> luôn dùng app; còn lại theo phương thức chung.
+		$method = $own ? 'totp' : $this->method();
 
 		// TOTP nhưng user chưa thiết lập -> cho vào, nhắc thiết lập (tránh khóa nhầm).
-		if ( 'totp' === $method && ! $this->is_active( $user->ID ) ) {
+		if ( 'totp' === $method && ! $own ) {
 			return $user;
 		}
 
@@ -302,24 +364,23 @@ class MT_Sec_Two_Factor {
 	 * @param WP_User $user User.
 	 */
 	public function profile_fields( $user ) {
-		// Email method không cần thiết lập.
-		if ( 'totp' !== $this->method() ) {
-			return;
-		}
 		// Chỉ hiện với chính chủ (không cho admin xem secret người khác).
 		if ( get_current_user_id() !== $user->ID ) {
 			echo '<h2>' . esc_html__( 'Bảo mật 2 lớp (MT Security)', 'mt-security' ) . '</h2>';
-			echo '<p class="description">' . esc_html__( 'Chỉ chủ tài khoản mới thiết lập được 2FA của mình.', 'mt-security' ) . '</p>';
+			echo '<p>' . ( self::has_totp( $user->ID ) ? esc_html__( 'Trạng thái: ĐANG BẬT', 'mt-security' ) : esc_html__( 'Trạng thái: chưa bật', 'mt-security' ) ) . '</p>';
+			if ( MT_Sec_Two_Factor_Admin::can_manage() ) {
+				echo '<p><a class="button" href="' . esc_url( MT_Sec_Two_Factor_Admin::url( $user->ID ) ) . '">' . esc_html__( 'Quản lý 2FA tài khoản này', 'mt-security' ) . '</a></p>';
+			}
 			return;
 		}
 
-		$active = $this->is_active( $user->ID );
+		$active = self::has_totp( $user->ID );
 		wp_nonce_field( 'mt_sec_2fa_profile', 'mt_sec_2fa_nonce' );
 		echo '<h2>' . esc_html__( 'Bảo mật 2 lớp (MT Security)', 'mt-security' ) . '</h2>';
 		echo '<table class="form-table" role="presentation"><tbody>';
 
 		if ( $active ) {
-			$remaining = count( (array) get_user_meta( $user->ID, self::META_BACKUP, true ) );
+			$remaining = self::backup_count( $user->ID );
 			echo '<tr><th>' . esc_html__( 'Trạng thái', 'mt-security' ) . '</th><td>';
 			echo '<span style="color:#227a22;font-weight:600;">● ' . esc_html__( 'ĐANG BẬT', 'mt-security' ) . '</span>';
 			echo '<p><label><input type="checkbox" name="mt_sec_2fa_disable" value="1"> ' . esc_html__( 'Tắt 2FA cho tài khoản này', 'mt-security' ) . '</label></p>';
@@ -341,7 +402,7 @@ class MT_Sec_Two_Factor {
 			echo '<li>' . esc_html__( 'Thêm tài khoản mới bằng cách nhập KHÓA thủ công dưới đây (hoặc mở link trên điện thoại):', 'mt-security' ) . '</li>';
 			echo '</ol>';
 			echo '<p><strong>' . esc_html__( 'Khóa:', 'mt-security' ) . '</strong> <code style="font-size:15px;letter-spacing:2px;">' . esc_html( trim( chunk_split( $secret, 4, ' ' ) ) ) . '</code></p>';
-			echo '<p><a href="' . esc_url( $otpauth ) . '">' . esc_html__( 'Mở trong app xác thực (trên điện thoại)', 'mt-security' ) . '</a></p>';
+			echo '<p><a href="' . esc_url( $otpauth, array( 'otpauth' ) ) . '">' . esc_html__( 'Mở trong app xác thực (trên điện thoại)', 'mt-security' ) . '</a></p>';
 			echo '<p style="margin-top:14px;"><label>' . esc_html__( 'Nhập mã 6 số từ app để kích hoạt:', 'mt-security' ) . '<br>';
 			echo '<input type="text" name="mt_sec_2fa_confirm" inputmode="numeric" maxlength="6" class="regular-text" autocomplete="off" style="letter-spacing:4px;"></label></p>';
 			echo '<p class="description">' . esc_html__( 'Sau khi bấm "Cập nhật hồ sơ", bộ mã dự phòng sẽ hiện ra — hãy lưu lại.', 'mt-security' ) . '</p>';
@@ -371,9 +432,6 @@ class MT_Sec_Two_Factor {
 	 * @param int $user_id User ID.
 	 */
 	public function save_profile( $user_id ) {
-		if ( 'totp' !== $this->method() ) {
-			return;
-		}
 		if ( get_current_user_id() !== (int) $user_id ) {
 			return; // Chỉ chính chủ.
 		}
@@ -383,9 +441,7 @@ class MT_Sec_Two_Factor {
 
 		// Tắt 2FA.
 		if ( ! empty( $_POST['mt_sec_2fa_disable'] ) ) {
-			delete_user_meta( $user_id, self::META_ACTIVE );
-			delete_user_meta( $user_id, self::META_SECRET );
-			delete_user_meta( $user_id, self::META_BACKUP );
+			self::disable_user( $user_id );
 			return;
 		}
 
@@ -433,8 +489,9 @@ class MT_Sec_Two_Factor {
 	 * Cấp bộ mã dự phòng mới, lưu bản băm, trả bản gốc qua transient để hiển thị.
 	 *
 	 * @param int $user_id User ID.
+	 * @return string[] Mã gốc.
 	 */
-	private function issue_backup_codes( $user_id ) {
+	public function issue_backup_codes( $user_id ) {
 		$count  = max( 1, (int) $this->s['2fa_backup_count'] );
 		$plain  = array();
 		$hashes = array();
@@ -446,6 +503,7 @@ class MT_Sec_Two_Factor {
 		}
 		update_user_meta( $user_id, self::META_BACKUP, $hashes );
 		set_transient( 'mt_sec_2fa_show_' . $user_id, $plain, 10 * MINUTE_IN_SECONDS );
+		return $plain;
 	}
 
 	/**
@@ -494,7 +552,7 @@ class MT_Sec_Two_Factor {
 	 *
 	 * @return string
 	 */
-	private function generate_secret() {
+	public function generate_secret() {
 		return $this->base32_encode( random_bytes( 20 ) );
 	}
 
@@ -505,7 +563,7 @@ class MT_Sec_Two_Factor {
 	 * @param string  $secret Secret.
 	 * @return string
 	 */
-	private function otpauth_uri( $user, $secret ) {
+	public function otpauth_uri( $user, $secret ) {
 		$issuer  = rawurlencode( wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES ) );
 		$account = rawurlencode( $user->user_login );
 		return sprintf(

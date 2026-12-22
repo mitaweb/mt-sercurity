@@ -491,6 +491,9 @@ class MT_Sec_Integrity {
 			'action_blocked'   => __( 'ĐÃ CHẶN bật/tắt/xóa plugin bởi admin chưa duyệt', 'mt-security' ),
 			'admin_blocked'    => __( 'ĐÃ CHẶN tạo/nâng quyền admin trái phép', 'mt-security' ),
 			'scan_issues'      => __( 'Quét phát hiện dấu hiệu mã độc', 'mt-security' ),
+			'2fa_enabled'      => __( 'Admin bật / đổi khóa 2FA của tài khoản', 'mt-security' ),
+			'2fa_disabled'     => __( 'Admin TẮT 2FA của tài khoản', 'mt-security' ),
+			'2fa_backup'       => __( 'Admin tạo lại mã dự phòng 2FA', 'mt-security' ),
 			'update_rejected'  => __( 'ĐÃ HỦY cập nhật MT Security: gói không khớp SHA-256', 'mt-security' ),
 		);
 	}

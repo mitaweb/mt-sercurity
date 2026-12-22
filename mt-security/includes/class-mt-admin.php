@@ -326,6 +326,7 @@ class MT_Sec_Admin {
 						echo esc_html( translate_user_role( $name ) );
 						echo '</label>';
 					}
+					echo '<p class="description">' . esc_html__( 'Tài khoản đã bật app xác thực riêng luôn bị hỏi mã, dù vai trò có được chọn ở trên hay không.', 'mt-security' ) . ' <a href="' . esc_url( admin_url( 'admin.php?page=mt-security-2fa' ) ) . '">' . esc_html__( 'Cài 2FA cho từng tài khoản →', 'mt-security' ) . '</a></p>';
 					$this->number( '2fa_code_ttl', __( 'Hiệu lực mã OTP email (phút)', 'mt-security' ) );
 					$this->number( '2fa_backup_count', __( 'Số mã dự phòng cấp cho mỗi user', 'mt-security' ) );
 					?>
