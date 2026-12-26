@@ -4,7 +4,7 @@ Tags: security, firewall, 2fa, anti-spam, brute force, hide login, xmlrpc
 Requires at least: 5.3
 Tested up to: 6.7
 Requires PHP: 7.2
-Stable tag: 1.4.0
+Stable tag: 1.4.1
 License: GPLv2 or later
 
 Bộ bảo mật toàn diện, nhẹ và nhanh cho WordPress.
@@ -41,6 +41,14 @@ Bộ bảo mật toàn diện, nhẹ và nhanh cho WordPress.
 * Nếu dùng Cloudflare/Proxy, bật tùy chọn "Đang dùng Cloudflare/Proxy tin cậy" để lấy đúng IP và whitelist IP của bạn.
 
 == Changelog ==
+
+= 1.4.1 =
+* **Vá lỗ hổng 2FA (nên cập nhật ngay)**: người đã biết mật khẩu có thể bỏ qua bước nhập mã. Có ở mọi bản trước, gồm cả 1.4.0.
+* Mới: **2FA cho từng tài khoản** (menu MT Security → 2FA từng tài khoản): admin đã duyệt xem ai đã bật, tạo khóa mới, nhập khóa có sẵn, tạo mã dự phòng hoặc tắt 2FA khi người dùng mất điện thoại.
+* Tài khoản đã bật app xác thực luôn bị hỏi mã khi đăng nhập, không phụ thuộc vai trò; ai cũng tự bật được trong Hồ sơ.
+* Sai mã 10 lần: ngoài tạm khóa bước 2FA 15 phút, nay ghi nhật ký và gửi email cảnh báo.
+* Sửa xung đột với trang quản lý shopweb: bật/tắt/xóa plugin và đổi tên miền từ shopweb không còn bị chặn nhầm. Chỉ nhận khi có mã tạm do máy chủ cấp.
+* Sửa: số mã dự phòng hiện 1 khi thực tế chưa có mã nào; link "Mở trong app xác thực" trong Hồ sơ bấm không được.
 
 = 1.4.0 =
 Làm gọn plugin, không bỏ lớp bảo vệ nào.

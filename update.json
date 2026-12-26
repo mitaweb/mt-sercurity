@@ -1,25 +1,26 @@
 {
-    "version": "1.4.0",
-    "released": "2026-12-26 09:44:56",
+    "version": "1.4.1",
+    "released": "2026-12-26 09:51:03",
     "requires": "5.3",
     "requires_php": "7.2",
     "tested": "6.7",
-    "sha256": "2786357008621f584a29485c0f997ac9a0425c87485e03020cbd1027ee46187b",
+    "sha256": "1a3b3282de80b2e7703c9456630da6c87a4d84c8db2ee5bdad2ffa42b7f5f4f1",
     "files": {
-        "includes/class-mt-2fa.php": "419ac0a40038110e843849bfc0e94e22",
-        "includes/class-mt-admin.php": "6d387a2c97fb7c3197533121dc031eb0",
+        "includes/class-mt-2fa-admin.php": "ca09b70a9d4697c490d5e98f2eee6a0f",
+        "includes/class-mt-2fa.php": "7984dfb6952048ade4bfa6a1003b6edf",
+        "includes/class-mt-admin.php": "a846591fecf26b0c991861d66e2973e5",
         "includes/class-mt-antispam.php": "dcaf201f0a02aa71b62438c209271036",
         "includes/class-mt-bruteforce.php": "f4d5c1557e997fc12e64d2dbf9ca2412",
         "includes/class-mt-firewall.php": "611547dd7ed6e4dab3625257e77463bb",
         "includes/class-mt-hardening.php": "d85c6b355c3159132886bab4f0a8fefb",
-        "includes/class-mt-integrity.php": "ecaecd40fd61c89d8e258342cbf0d80f",
+        "includes/class-mt-integrity.php": "c01738bf28ce25c22f1c09eaf72d2e55",
         "includes/class-mt-login-url.php": "c0b0d1d1389a3dee49b7f14873ccaaff",
         "includes/class-mt-scanner.php": "6da0924c4803cfd229c964b738d92562",
-        "includes/class-mt-security.php": "62954c30c1ceb613667b660ee11f5c75",
+        "includes/class-mt-security.php": "8d7110edec0270928b1214bd2964ceac",
         "includes/class-mt-updater.php": "812811d9b3b4fc6e1638892032b1844d",
         "includes/class-mt-user-guard.php": "83a387ef55d8e598729f5356a54a8641",
-        "mt-security.php": "5b50f68acdc91925e0cdba70d18aeb85",
-        "readme.txt": "1264ea037a1a1e11fbb5bb90e302f19f",
-        "uninstall.php": "d25d12cbfb3b4297c95526f40ab9048e"
+        "mt-security.php": "0403f3bbbfdea8b2140088df816d53ad",
+        "readme.txt": "bf29d2ae7af5f7e0f9145652e9a9f958",
+        "uninstall.php": "7fd7ba6fcc3f6fa15cd2c877474c1128"
     }
 }

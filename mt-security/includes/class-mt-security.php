@@ -131,6 +131,10 @@ final class MT_Security {
 		if ( is_admin() ) {
 			require_once MT_SEC_DIR . 'includes/class-mt-admin.php';
 			( new MT_Sec_Admin( $this->settings ) )->run();
+			// Quản lý 2FA từng tài khoản (cài sẵn được cả khi module 2FA chưa bật).
+			require_once MT_SEC_DIR . 'includes/class-mt-2fa.php';
+			require_once MT_SEC_DIR . 'includes/class-mt-2fa-admin.php';
+			( new MT_Sec_Two_Factor_Admin( $this->settings ) )->run();
 		}
 	}
 
