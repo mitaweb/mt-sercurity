@@ -310,7 +310,7 @@ class MT_Sec_User_Guard {
 			update_option( 'mt_sec_blocked_admins', $count + 1, false );
 
 			if ( $anon_block && class_exists( 'MT_Sec_Integrity' ) ) {
-				( new MT_Sec_Integrity( $this->s ) )->log( 'admin_blocked', $user->user_login . ' (' . $context . ')' );
+				MT_Sec_Integrity::record( 'admin_blocked', $user->user_login . ' (' . $context . ')' );
 			}
 		}
 	}

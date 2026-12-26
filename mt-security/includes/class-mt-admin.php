@@ -90,28 +90,19 @@ class MT_Sec_Admin {
 	}
 
 	/**
-	 * Khi lưu cài đặt: flush rewrite nếu liên quan login url.
+	 * Khi lưu cài đặt: đồng bộ lịch quét & .htaccess uploads theo cấu hình mới.
 	 *
 	 * @param array $old Cũ.
 	 * @param array $new Mới.
 	 */
 	public function on_save( $old, $new ) {
-		$old_login = isset( $old['custom_login'] ) ? $old['custom_login'] : 0;
-		$old_slug  = isset( $old['login_slug'] ) ? $old['login_slug'] : '';
-		$new_login = isset( $new['custom_login'] ) ? $new['custom_login'] : 0;
-		$new_slug  = isset( $new['login_slug'] ) ? $new['login_slug'] : '';
-		if ( $old_login !== $new_login || $old_slug !== $new_slug ) {
-			flush_rewrite_rules();
-		}
-
-		// Chống mã độc: đồng bộ lịch quét & .htaccess uploads theo cấu hình mới.
-		require_once MT_SEC_DIR . 'includes/class-mt-integrity.php';
+		require_once MT_SEC_DIR . 'includes/class-mt-scanner.php';
 		$new = wp_parse_args( (array) $new, MT_Security::default_settings() );
 		MT_Sec_Integrity::sync_schedule( $new );
 		if ( ! empty( $new['integrity'] ) && ! empty( $new['protect_uploads'] ) ) {
-			MT_Sec_Integrity::protect_uploads_dir();
+			MT_Sec_Scanner::protect_uploads_dir();
 		} else {
-			MT_Sec_Integrity::unprotect_uploads_dir();
+			MT_Sec_Scanner::unprotect_uploads_dir();
 		}
 	}
 
@@ -141,14 +132,13 @@ class MT_Sec_Admin {
 		}
 
 		// Số.
-		$out['spam_min_time']    = isset( $input['spam_min_time'] ) ? max( 0, (int) $input['spam_min_time'] ) : $d['spam_min_time'];
-		$out['spam_max_links']   = isset( $input['spam_max_links'] ) ? max( 0, (int) $input['spam_max_links'] ) : $d['spam_max_links'];
-		$out['bf_max_attempts']  = isset( $input['bf_max_attempts'] ) ? max( 1, (int) $input['bf_max_attempts'] ) : $d['bf_max_attempts'];
-		$out['bf_lockout_minutes'] = isset( $input['bf_lockout_minutes'] ) ? max( 1, (int) $input['bf_lockout_minutes'] ) : $d['bf_lockout_minutes'];
-		$out['bf_long_lockout']  = isset( $input['bf_long_lockout'] ) ? max( 0, (int) $input['bf_long_lockout'] ) : $d['bf_long_lockout'];
-		$out['bf_long_threshold'] = isset( $input['bf_long_threshold'] ) ? max( 1, (int) $input['bf_long_threshold'] ) : $d['bf_long_threshold'];
-		$out['2fa_code_ttl']     = isset( $input['2fa_code_ttl'] ) ? max( 1, (int) $input['2fa_code_ttl'] ) : $d['2fa_code_ttl'];
-		$out['2fa_backup_count'] = isset( $input['2fa_backup_count'] ) ? max( 1, (int) $input['2fa_backup_count'] ) : $d['2fa_backup_count'];
+		$mins = array(
+			'spam_min_time' => 0, 'spam_max_links' => 0, 'bf_max_attempts' => 1, 'bf_lockout_minutes' => 1,
+			'bf_long_lockout' => 0, 'bf_long_threshold' => 1, '2fa_code_ttl' => 1, '2fa_backup_count' => 1,
+		);
+		foreach ( $mins as $k => $min ) {
+			$out[ $k ] = isset( $input[ $k ] ) ? max( $min, (int) $input[ $k ] ) : $d[ $k ];
+		}
 
 		// Phương thức 2FA.
 		$out['2fa_method'] = ( isset( $input['2fa_method'] ) && 'email' === $input['2fa_method'] ) ? 'email' : 'totp';
@@ -168,8 +158,6 @@ class MT_Sec_Admin {
 		// Vai trò 2FA.
 		$roles = isset( $input['2fa_roles'] ) && is_array( $input['2fa_roles'] ) ? array_map( 'sanitize_key', $input['2fa_roles'] ) : array();
 		$out['2fa_roles'] = $roles;
-
-		// Cảnh báo nếu bật 2FA mà email không gửi được? -> để người dùng tự kiểm, không chặn.
 
 		return $out;
 	}
@@ -427,7 +415,7 @@ class MT_Sec_Admin {
 		if ( empty( $this->s['integrity'] ) ) {
 			return;
 		}
-		require_once MT_SEC_DIR . 'includes/class-mt-integrity.php';
+		require_once MT_SEC_DIR . 'includes/class-mt-scanner.php';
 		$r = get_option( MT_Sec_Integrity::REPORT_OPTION, array() );
 		?>
 		<h2><?php esc_html_e( 'Quét mã độc & file bị sửa', 'mt-security' ); ?></h2>
@@ -447,7 +435,7 @@ class MT_Sec_Admin {
 		if ( empty( $r['time'] ) ) {
 			return;
 		}
-		$issues = MT_Sec_Integrity::issue_keys( $r );
+		$issues = MT_Sec_Scanner::issue_keys( $r );
 		if ( ! empty( $r['new_files'] ) || ! empty( $r['changed_files'] ) ) :
 			?>
 			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="display:inline-block;" onsubmit="return confirm('<?php esc_attr_e( 'Bạn đã kiểm tra các file mu-plugins / wp-content mới hoặc bị sửa và xác nhận chúng hợp lệ?', 'mt-security' ); ?>');">
@@ -465,7 +453,7 @@ class MT_Sec_Admin {
 				<tbody>
 				<?php
 				$shown = 0;
-				foreach ( MT_Sec_Integrity::issue_labels() as $key => $label ) {
+				foreach ( MT_Sec_Scanner::issue_labels() as $key => $label ) {
 					foreach ( empty( $r[ $key ] ) ? array() : (array) $r[ $key ] as $item ) {
 						if ( ++$shown > 300 ) {
 							break 2;

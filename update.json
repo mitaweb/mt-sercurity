@@ -1,24 +1,25 @@
 {
-    "version": "1.3.1",
-    "released": "2026-12-26 06:45:25",
+    "version": "1.4.0",
+    "released": "2026-12-26 06:51:00",
     "requires": "5.3",
     "requires_php": "7.2",
     "tested": "6.7",
-    "sha256": "b614c2ca84872265f041138c320130c7bd0a88fbf4776eb02f827463d5d49bd1",
+    "sha256": "b218cb22c64d75b826b46e0def4c86376e619cf30bfee012420c16e6823a97d5",
     "files": {
         "includes/class-mt-2fa.php": "419ac0a40038110e843849bfc0e94e22",
-        "includes/class-mt-admin.php": "288158d5515d553ade995a37874c6b93",
+        "includes/class-mt-admin.php": "6d387a2c97fb7c3197533121dc031eb0",
         "includes/class-mt-antispam.php": "dcaf201f0a02aa71b62438c209271036",
         "includes/class-mt-bruteforce.php": "f4d5c1557e997fc12e64d2dbf9ca2412",
-        "includes/class-mt-firewall.php": "a3a6f4d6bd7b7742d0cc8f81624638b9",
+        "includes/class-mt-firewall.php": "611547dd7ed6e4dab3625257e77463bb",
         "includes/class-mt-hardening.php": "d85c6b355c3159132886bab4f0a8fefb",
-        "includes/class-mt-integrity.php": "6e59393e6c3bb84c0b4d07c9c5e2c6d5",
-        "includes/class-mt-login-url.php": "aea30704e6d764563aed8f6c3829847d",
-        "includes/class-mt-security.php": "e1ac55fd1af0bc715e80055b28247715",
-        "includes/class-mt-updater.php": "38bbfa8fb28a4c02fdb9779a6d9b8b2f",
-        "includes/class-mt-user-guard.php": "2daa9646e535b5d3c483e1df1c73ce33",
-        "mt-security.php": "e363e5c99ce9fa8fb223c1e9eb73a8c3",
-        "readme.txt": "7d41c66afc94b3a1ef52e57a2694a2a9",
-        "uninstall.php": "6a0af72a53d6c00dd7fc3a2942e21469"
+        "includes/class-mt-integrity.php": "ecaecd40fd61c89d8e258342cbf0d80f",
+        "includes/class-mt-login-url.php": "c0b0d1d1389a3dee49b7f14873ccaaff",
+        "includes/class-mt-scanner.php": "6da0924c4803cfd229c964b738d92562",
+        "includes/class-mt-security.php": "62954c30c1ceb613667b660ee11f5c75",
+        "includes/class-mt-updater.php": "a2676cc4a081e5b6b0062d9c55f54945",
+        "includes/class-mt-user-guard.php": "83a387ef55d8e598729f5356a54a8641",
+        "mt-security.php": "3247ddf7eb8a9f557529c91a0d4b9ebd",
+        "readme.txt": "0f5b9ba0e15a399ab3aa9479e44f4807",
+        "uninstall.php": "d25d12cbfb3b4297c95526f40ab9048e"
     }
 }

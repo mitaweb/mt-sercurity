@@ -4,7 +4,7 @@ Tags: security, firewall, 2fa, anti-spam, brute force, hide login, xmlrpc
 Requires at least: 5.3
 Tested up to: 6.7
 Requires PHP: 7.2
-Stable tag: 1.3.1
+Stable tag: 1.4.0
 License: GPLv2 or later
 
 Bộ bảo mật toàn diện, nhẹ và nhanh cho WordPress.
@@ -42,6 +42,14 @@ Bộ bảo mật toàn diện, nhẹ và nhanh cho WordPress.
 
 == Changelog ==
 
+= 1.4.0 =
+Làm gọn plugin, không bỏ lớp bảo vệ nào.
+* Trang ngoài nạp ít code hơn: bộ quét mã độc tách thành file riêng, chỉ nạp khi quét hoặc trong wp-admin.
+* Sửa: khi bật "Đổi đường dẫn đăng nhập", link "Quên mật khẩu" dẫn về form đăng nhập thay vì trang đặt lại mật khẩu.
+* Sửa: nếu database từng bị ghi thẳng default_role = administrator, bộ quét nay báo và tự sửa về subscriber (trước đây chủ site không sửa được trong Cài đặt).
+* Dọn code thừa: flush rewrite (plugin không dùng rewrite rule), nạp thư mục bản dịch không tồn tại, hàm không dùng, các đoạn dò mẫu lặp trong tường lửa.
+* Rút gọn changelog các bản cũ.
+
 = 1.3.1 =
 * Sửa link "Ghé thăm trang web" ở trang Plugins (trước đây trỏ tới địa chỉ mẫu example.com) -> trang GitHub của plugin; tác giả hiển thị "MT DIGITAL"; cập nhật mô tả plugin.
 
@@ -67,45 +75,12 @@ Rà soát bảo mật toàn bộ plugin, vá lỗ hổng và dọn code thừa.
 * Lưu ý: từ 1.1.x lên 1.2.0 cần tải zip thủ công một lần; từ 1.2.0 trở đi dùng nút cập nhật.
 
 = 1.1.1 =
-Bảo đảm plugin/theme đã cài luôn cập nhật được khi bật "Chống mã độc & cài cắm".
-* Sửa: admin chưa duyệt bị mất cả trang Plugins (do bị gỡ quyền activate_plugins) nên không cập nhật được plugin. Nay vẫn vào trang Plugins và cập nhật bình thường; chỉ bị chặn cài mới, bật/tắt/xóa plugin (chặn trước khi WordPress nạp code plugin, cả qua REST API), các link/thao tác hàng loạt tương ứng được ẩn.
-* Cập nhật kiểu "tắt tạm → thay file → bật lại" của WordPress chạy trọn vẹn với mọi quản trị viên: chỉ đúng plugin đang được cập nhật được phép tắt tạm và bật lại (vé dùng 1 lần, theo từng user).
-* Bật lại plugin sau cập nhật không còn gửi email "Plugin được kích hoạt".
-* "Thay thế bằng bản tải lên" (cập nhật plugin trả phí bằng file zip) được ghi là cập nhật, không phải cài mới.
-* Sau khi cập nhật, drop-in chuẩn (advanced-cache.php, object-cache.php, db.php...) do plugin cache ghi lại được tự chấp nhận trong 1 giờ — không báo động nhầm. File trong mu-plugins vẫn bị báo như thường.
+* Admin chưa duyệt vẫn cập nhật được plugin/theme đã cài; chỉ bị chặn cài mới, bật/tắt/xóa plugin.
 
 = 1.1.0 =
-Chống các kiểu hack WordPress phổ biến 2025–2026 (lỗ hổng upload file tùy ý, cài plugin tùy ý, leo thang đặc quyền, backdoor trong mu-plugins, plugin giả tự ẩn, bản cập nhật bị chèn mã).
-* Mới – module **Chống mã độc & cài cắm**:
-  * Chỉ admin ĐÃ DUYỆT mới được cài/upload/kích hoạt/xóa plugin & theme, tạo/sửa/nâng quyền user. Admin do hacker tạo không cài được backdoor, không sửa được tài khoản chủ site. Cập nhật plugin/theme vẫn bình thường.
-  * Khóa cấu hình quan trọng: khách/admin chưa duyệt không sửa được siteurl, home, admin_email, default_role, users_can_register, danh sách plugin bật, theme, và chính cấu hình MT Security. default_role không bao giờ là administrator.
-  * Tự ghi khối chặn chạy PHP vào wp-content/uploads/.htaccess (Apache/LiteSpeed); hướng dẫn cấu hình Nginx.
-  * Quét toàn vẹn hằng ngày + nút "Quét ngay": file lõi WordPress & plugin so với checksum WordPress.org, file PHP lạ trong wp-admin/wp-includes/plugin, file PHP trong uploads, file mới/bị sửa trong mu-plugins & drop-in, plugin đang chạy nhưng bị giấu khỏi trang Plugins, cấu hình nguy hiểm. Email khi phát hiện vấn đề mới. Tự quét lại 10 phút sau mỗi lần cài/cập nhật.
-  * Nhật ký cài đặt / cập nhật / kích hoạt / đổi theme / thay đổi bị chặn; email khi cài plugin mới, kích hoạt plugin, đổi theme hoặc MT Security bị tắt.
-* Tường lửa: chặn upload webshell (.php/.phtml/.phar, đuôi kép shell.php.jpg, .htaccess, .user.ini, ảnh giả chứa mã PHP); chặn RCE & PHP Object Injection; quét trên dữ liệu đã bỏ dấu \ của WordPress (trước đây payload POST có dấu nháy có thể lọt).
-* Bảo vệ tài khoản: admin được tạo/nâng quyền bởi khách, user thường hoặc admin chưa duyệt bị hạ về Subscriber ngay (bật mặc định); bắt cả trường hợp ghi thẳng usermeta wp_capabilities.
-* Sửa lỗ hổng: admin chưa duyệt không còn tự "Duyệt" mình hay xóa admin thật được nữa.
+* Mới: module **Chống mã độc & cài cắm** (khóa cài plugin/theme, khóa cấu hình quan trọng, chặn PHP trong uploads, quét toàn vẹn hằng ngày, nhật ký & email cảnh báo).
+* Tường lửa chặn upload webshell, RCE & PHP Object Injection; tự hạ quyền admin do kẻ lạ tạo.
 * Yêu cầu WordPress 5.3+.
 
-= 1.0.4 =
-* Thêm cảnh báo đỏ trên toàn trang admin khi chế độ khẩn cấp (MT_SEC_DISABLE trong wp-config.php) đang bật — tránh nhầm tưởng plugin đang bảo vệ trong khi mọi tính năng đã tắt.
-
-= 1.0.3 =
-* Sửa quan trọng: khi đang bị khóa IP, nếu nhập ĐÚNG mật khẩu thì vẫn cho đăng nhập (khóa chỉ chặn dò mật khẩu sai). Khắc phục tình huống bị khóa oan khi đứng sau Cloudflare/proxy (nhiều người dùng chung 1 IP).
-* Chống brute-force nay bỏ qua hoàn toàn IP trong danh sách tin cậy (whitelist), dùng chung với tường lửa.
-* Đăng nhập thành công xóa luôn bộ đếm "strike" (tránh cộng dồn gây khóa dài oan).
-
-= 1.0.2 =
-* Tối ưu hiệu năng: bỏ 1 truy vấn DB thừa trên MỖI request (baseline admin của User Guard nay khởi tạo lúc kích hoạt + lazy khi cần).
-* Tối ưu admin: cache cờ cảnh báo "admin ẩn/chưa duyệt" (transient 12h) thay vì quét usermeta trên mọi trang admin; tự làm mới khi có thay đổi.
-* Tường lửa: tiết chế ghi DB bộ đếm (cộng dồn object cache, ghi tối đa ~1 lần/60s) để tránh khuếch đại ghi khi bị tấn công dồn dập.
-* Ẩn version: chỉ gỡ ?ver của asset WP core, giữ cache-busting cho theme/plugin.
-* Vi chỉnh: chỉ đăng ký hook hồ sơ/thông báo của 2FA trong khu vực admin.
-
-= 1.0.1 =
-* Sửa lỗi: khi bật "Đổi đường dẫn đăng nhập", đường dẫn mới báo 404. Nguyên nhân do hook can thiệp login đăng ký sai thời điểm (plugins_loaded đã chạy qua) và require wp-login.php trước khi pluggable.php nạp. Nay chuyển sang hook wp_loaded và nạp module sớm trong constructor.
-* Chặn khách vào /wp-admin trả về 404 (thay vì bị đá về trang đăng nhập), xử lý ở hook init.
-* Trang 404 fallback gọn gàng hơn.
-
-= 1.0.0 =
-* Phát hành lần đầu.
+= 1.0.x =
+* Phát hành lần đầu và các bản sửa lỗi, tối ưu ban đầu.

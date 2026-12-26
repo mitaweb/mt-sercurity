@@ -30,8 +30,8 @@ if ( ! defined( 'MT_SEC_DIR' ) ) {
 if ( ! defined( 'MT_SEC_OPTION' ) ) {
 	define( 'MT_SEC_OPTION', 'mt_security_settings' );
 }
-require_once MT_SEC_DIR . 'includes/class-mt-integrity.php';
-MT_Sec_Integrity::unprotect_uploads_dir();
+require_once MT_SEC_DIR . 'includes/class-mt-scanner.php';
+MT_Sec_Scanner::unprotect_uploads_dir();
 
 global $wpdb;
 

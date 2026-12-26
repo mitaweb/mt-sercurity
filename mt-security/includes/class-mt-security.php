@@ -46,7 +46,6 @@ final class MT_Security {
 		// Công tắc khẩn cấp: thêm define('MT_SEC_DISABLE', true); vào wp-config.php
 		// để tạm tắt mọi tính năng bảo mật (dùng khi lỡ tự khóa mình).
 		if ( defined( 'MT_SEC_DISABLE' ) && MT_SEC_DISABLE ) {
-			add_action( 'init', array( $this, 'load_textdomain' ) );
 			if ( is_admin() ) {
 				add_action( 'plugins_loaded', array( $this, 'load_admin_only' ) );
 				// Cảnh báo to rõ: mọi tính năng bảo mật đang TẮT, kẻo tưởng plugin vẫn chạy.
@@ -70,7 +69,6 @@ final class MT_Security {
 
 		// Phần còn lại nạp khi WP đã sẵn sàng.
 		add_action( 'plugins_loaded', array( $this, 'load_modules' ) );
-		add_action( 'init', array( $this, 'load_textdomain' ) );
 	}
 
 	/**
@@ -157,13 +155,6 @@ final class MT_Security {
 		echo ' <code>define(\'MT_SEC_DISABLE\', true);</code> ';
 		echo esc_html__( 'khỏi wp-config.php để bật lại bảo vệ.', 'mt-security' );
 		echo '</p></div>';
-	}
-
-	/**
-	 * Nạp bản dịch.
-	 */
-	public function load_textdomain() {
-		load_plugin_textdomain( 'mt-security', false, dirname( MT_SEC_BASENAME ) . '/languages' );
 	}
 
 	/**
@@ -393,21 +384,14 @@ final class MT_Security {
 		// Phục hồi ngay quyền quản trị tài khoản (nếu bản cũ từng gỡ khỏi role).
 		MT_Sec_User_Guard::restore_admin_user_caps();
 
-		// Nạp module login url để đăng ký rewrite rồi flush.
 		$settings = wp_parse_args( (array) get_option( MT_SEC_OPTION, array() ), self::default_settings() );
 
 		// Chống mã độc: chặn PHP trong uploads + lịch quét hằng ngày.
-		require_once MT_SEC_DIR . 'includes/class-mt-integrity.php';
+		require_once MT_SEC_DIR . 'includes/class-mt-scanner.php';
 		if ( ! empty( $settings['integrity'] ) && ! empty( $settings['protect_uploads'] ) ) {
-			MT_Sec_Integrity::protect_uploads_dir();
+			MT_Sec_Scanner::protect_uploads_dir();
 		}
 		MT_Sec_Integrity::sync_schedule( $settings );
-
-		if ( ! empty( $settings['custom_login'] ) ) {
-			require_once MT_SEC_DIR . 'includes/class-mt-login-url.php';
-			( new MT_Sec_Login_Url( $settings ) )->run();
-		}
-		flush_rewrite_rules();
 	}
 
 	/**
@@ -415,6 +399,5 @@ final class MT_Security {
 	 */
 	public static function deactivate() {
 		wp_clear_scheduled_hook( 'mt_sec_daily_scan' );
-		flush_rewrite_rules();
 	}
 }

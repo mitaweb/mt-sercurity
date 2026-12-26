@@ -16,6 +16,48 @@ if ( ! defined( 'ABSPATH' ) ) {
 class MT_Sec_Firewall {
 
 	/**
+	 * Mẫu tấn công (payload đã chuyển chữ thường). Khóa = tùy chọn fw_block_{khóa}.
+	 */
+	const PATTERNS = array(
+		// SQL Injection — hạn chế chặn nhầm.
+		'sqli' => array(
+			'/union(\s|\/\*.*?\*\/|\+)+select/i',
+			'/\b(select|insert|update|delete)\b.+\b(from|into|where)\b.+(--|#|;)/i',
+			'/(\%27|\')\s*(or|and)\s*[\'"\d]/i',
+			'/\bor\b\s+1\s*=\s*1/i',
+			'/information_schema/i',
+			'/\bsleep\s*\(\s*\d+\s*\)/i',
+			'/\bbenchmark\s*\(/i',
+			'/load_file\s*\(/i',
+			'/\bconcat\s*\(.*select/i',
+		),
+		// XSS / Path Traversal / LFI.
+		'xss' => array(
+			'/<script\b/i',
+			'/javascript:/i',
+			'/onerror\s*=/i',
+			'/onload\s*=/i',
+			'/document\.cookie/i',
+			'/\.\.\/\.\.\//',                 // Path traversal.
+			'/(etc\/passwd|proc\/self\/environ)/i',
+			'/php:\/\/(input|filter)/i',
+			'/base64_decode\s*\(/i',
+			'/\$\{.*\}/',                     // Một số dạng template/RCE.
+		),
+		// Thực thi mã từ xa / PHP Object Injection / tải mã độc.
+		'rce' => array(
+			'/\bo:\d+:"[a-z_\\\\][a-z0-9_\\\\]*":\d+:\{/i',                     // PHP Object Injection (serialize).
+			'/\b(eval|assert|system|exec|shell_exec|passthru|popen|proc_open|pcntl_exec)\(\s*[\'"$`]/i', // Gọi hàm với tham số (tránh chặn nhầm "system (OS)").
+			'/\$_(get|post|request|cookie|server)\s*\[/i',                                  // Mã PHP đọc biến người dùng.
+			'/\b(file_put_contents|fwrite|move_uploaded_file)\s*\(.{0,200}\.ph(p\d?|tml|ar)/i',
+			'/(phar|expect|zip|glob|data):\/\//i',                                     // Wrapper nguy hiểm.
+			'/<\?(php|=)/i',                                                           // Chèn mã PHP.
+			'/\b(wget|curl)\s+(-[a-z]+\s+)*https?:\/\/.{0,200}\|\s*(ba)?sh/i',          // Tải & chạy script.
+			'/`[^`]{0,100}(wget|curl|bash|nc|python)\b/i',
+		),
+	);
+
+	/**
 	 * Cấu hình.
 	 *
 	 * @var array
@@ -53,18 +95,18 @@ class MT_Sec_Firewall {
 
 		// 1) Chặn user-agent xấu (rẻ nhất).
 		if ( ! empty( $this->s['fw_block_bad_agents'] ) && $this->bad_user_agent( $ua ) ) {
-			$this->block( 'bad_user_agent' );
+			$this->block();
 		}
 
 		// 2) Bảo vệ file nhạy cảm.
 		if ( ! empty( $this->s['fw_protect_files'] ) && $this->hit_sensitive_file( $uri ) ) {
-			$this->block( 'sensitive_file' );
+			$this->block();
 		}
 
 		// 3) Chặn upload file thực thi (webshell) — lỗ hổng upload tùy ý là con đường hack
 		//    phổ biến nhất 2025–2026 (Ninja Forms File Upload, WPvivid, Bricksforge...).
 		if ( ! empty( $this->s['fw_block_uploads'] ) && ! empty( $_FILES ) && $this->bad_upload( $_FILES ) ) {
-			$this->block( 'bad_upload' );
+			$this->block();
 		}
 
 		// Nếu không có query string và không có POST -> request sạch, dừng sớm.
@@ -101,40 +143,16 @@ class MT_Sec_Firewall {
 		}
 		$haystack = strtolower( $haystack );
 
-		if ( ! empty( $this->s['fw_block_sqli'] ) && $this->match_sqli( $haystack ) ) {
-			$this->block( 'sqli' );
-		}
-		if ( ! empty( $this->s['fw_block_xss'] ) && $this->match_xss( $haystack ) ) {
-			$this->block( 'xss_lfi' );
-		}
-		if ( ! empty( $this->s['fw_block_rce'] ) && $this->match_rce( $haystack ) ) {
-			$this->block( 'rce' );
-		}
-	}
-
-	/**
-	 * Dấu hiệu thực thi mã từ xa / PHP Object Injection / tải mã độc.
-	 *
-	 * @param string $h Haystack đã lowercase.
-	 * @return bool
-	 */
-	private function match_rce( $h ) {
-		$patterns = array(
-			'/\bo:\d+:"[a-z_\\\\][a-z0-9_\\\\]*":\d+:\{/i',                     // PHP Object Injection (serialize).
-			'/\b(eval|assert|system|exec|shell_exec|passthru|popen|proc_open|pcntl_exec)\(\s*[\'"$`]/i', // Gọi hàm với tham số (tránh chặn nhầm "system (OS)").
-			'/\$_(get|post|request|cookie|server)\s*\[/i',                                  // Mã PHP đọc biến người dùng.
-			'/\b(file_put_contents|fwrite|move_uploaded_file)\s*\(.{0,200}\.ph(p\d?|tml|ar)/i',
-			'/(phar|expect|zip|glob|data):\/\//i',                                     // Wrapper nguy hiểm.
-			'/<\?(php|=)/i',                                                           // Chèn mã PHP.
-			'/\b(wget|curl)\s+(-[a-z]+\s+)*https?:\/\/.{0,200}\|\s*(ba)?sh/i',          // Tải & chạy script.
-			'/`[^`]{0,100}(wget|curl|bash|nc|python)\b/i',
-		);
-		foreach ( $patterns as $p ) {
-			if ( preg_match( $p, $h ) ) {
-				return true;
+		foreach ( self::PATTERNS as $rule => $patterns ) {
+			if ( empty( $this->s[ 'fw_block_' . $rule ] ) ) {
+				continue;
+			}
+			foreach ( $patterns as $p ) {
+				if ( preg_match( $p, $haystack ) ) {
+					$this->block();
+				}
 			}
 		}
-		return false;
 	}
 
 	/**
@@ -197,7 +215,6 @@ class MT_Sec_Firewall {
 		return false;
 	}
 
-
 	/**
 	 * User-agent độc hại / rỗng đáng ngờ.
 	 *
@@ -236,60 +253,6 @@ class MT_Sec_Firewall {
 	}
 
 	/**
-	 * Dấu hiệu SQL Injection.
-	 *
-	 * @param string $h Haystack đã lowercase.
-	 * @return bool
-	 */
-	private function match_sqli( $h ) {
-		// Mẫu thường gặp, hạn chế false-positive.
-		$patterns = array(
-			'/union(\s|\/\*.*?\*\/|\+)+select/i',
-			'/\b(select|insert|update|delete)\b.+\b(from|into|where)\b.+(--|#|;)/i',
-			'/(\%27|\')\s*(or|and)\s*[\'"\d]/i',
-			'/\bor\b\s+1\s*=\s*1/i',
-			'/information_schema/i',
-			'/\bsleep\s*\(\s*\d+\s*\)/i',
-			'/\bbenchmark\s*\(/i',
-			'/load_file\s*\(/i',
-			'/\bconcat\s*\(.*select/i',
-		);
-		foreach ( $patterns as $p ) {
-			if ( preg_match( $p, $h ) ) {
-				return true;
-			}
-		}
-		return false;
-	}
-
-	/**
-	 * Dấu hiệu XSS / LFI / RCE.
-	 *
-	 * @param string $h Haystack đã lowercase.
-	 * @return bool
-	 */
-	private function match_xss( $h ) {
-		$patterns = array(
-			'/<script\b/i',
-			'/javascript:/i',
-			'/onerror\s*=/i',
-			'/onload\s*=/i',
-			'/document\.cookie/i',
-			'/\.\.\/\.\.\//',                 // Path traversal.
-			'/(etc\/passwd|proc\/self\/environ)/i',
-			'/php:\/\/(input|filter)/i',
-			'/base64_decode\s*\(/i',
-			'/\$\{.*\}/',                     // Một số dạng template/RCE.
-		);
-		foreach ( $patterns as $p ) {
-			if ( preg_match( $p, $h ) ) {
-				return true;
-			}
-		}
-		return false;
-	}
-
-	/**
 	 * Làm phẳng mảng thành chuỗi (giới hạn độ sâu để tránh tốn CPU).
 	 *
 	 * @param array $arr   Mảng đầu vào.
@@ -313,10 +276,8 @@ class MT_Sec_Firewall {
 
 	/**
 	 * Chặn request và dừng.
-	 *
-	 * @param string $reason Lý do (để log).
 	 */
-	private function block( $reason ) {
+	private function block() {
 		$this->bump_blocked();
 
 		if ( ! headers_sent() ) {

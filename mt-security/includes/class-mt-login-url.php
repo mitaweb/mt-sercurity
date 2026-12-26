@@ -51,8 +51,6 @@ class MT_Sec_Login_Url {
 		add_filter( 'network_site_url', array( $this, 'filter_login_url' ), 10, 3 );
 		add_filter( 'wp_redirect', array( $this, 'filter_redirect' ), 10, 2 );
 		add_filter( 'login_url', array( $this, 'login_url' ), 10, 3 );
-		add_filter( 'logout_url', array( $this, 'logout_url' ), 10, 2 );
-		add_filter( 'lostpassword_url', array( $this, 'login_url' ), 10, 3 );
 		// WordPress tự chuyển /login, /admin, /dashboard -> trang đăng nhập: làm lộ slug ẩn.
 		remove_action( 'template_redirect', 'wp_redirect_admin_locations', 1000 );
 	}
@@ -213,16 +211,5 @@ class MT_Sec_Login_Url {
 			$args['reauth'] = '1';
 		}
 		return empty( $args ) ? $url : add_query_arg( $args, $url );
-	}
-
-	/**
-	 * logout_url filter.
-	 *
-	 * @param string $logout_url URL.
-	 * @param string $redirect   Redirect.
-	 * @return string
-	 */
-	public function logout_url( $logout_url, $redirect = '' ) {
-		return str_replace( 'wp-login.php', $this->slug, $logout_url );
 	}
 }

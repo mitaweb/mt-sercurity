@@ -84,16 +84,6 @@ class MT_Sec_Updater {
 	}
 
 	/**
-	 * Có bản mới hơn không.
-	 *
-	 * @return array|null Manifest nếu có bản mới.
-	 */
-	public static function available_update() {
-		$m = self::manifest();
-		return ( $m && version_compare( $m['version'], MT_SEC_VERSION, '>' ) ) ? $m : null;
-	}
-
-	/**
 	 * Gắn thông tin cập nhật vào transient của WordPress -> hiện nút "Cập nhật ngay".
 	 *
 	 * @param object $transient Transient update_plugins.
