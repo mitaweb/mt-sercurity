@@ -21,15 +21,18 @@ class MT_Sec_Firewall {
 	const PATTERNS = array(
 		// SQL Injection — hạn chế chặn nhầm.
 		'sqli' => array(
-			'/union(\s|\/\*.*?\*\/|\+)+select/i',
-			'/\b(select|insert|update|delete)\b.+\b(from|into|where)\b.+(--|#|;)/i',
-			'/(\%27|\')\s*(or|and)\s*[\'"\d]/i',
+			'/union[\s+(]+(all[\s+(]+|distinct[\s+(]+)?select/i',
 			'/\bor\b\s+1\s*=\s*1/i',
 			'/information_schema/i',
 			'/\bsleep\s*\(\s*\d+\s*\)/i',
 			'/\bbenchmark\s*\(/i',
 			'/load_file\s*\(/i',
-			'/\bconcat\s*\(.*select/i',
+			'/\bconcat\s*\(.{0,200}select/i',
+		),
+		// SQL Injection dạng dễ trùng câu chữ thường: chỉ áp cho form/URL, không áp cho JSON (webhook).
+		'sqli_loose' => array(
+			'/\b(select|insert|update|delete)\b.{1,200}\b(from|into|where)\b.{1,200}(--|#|;)/i',
+			'/(\%27|\')\s*(or|and)\s*[\'"\d]/i',
 		),
 		// XSS / Path Traversal / LFI.
 		'xss' => array(
@@ -42,7 +45,7 @@ class MT_Sec_Firewall {
 			'/(etc\/passwd|proc\/self\/environ)/i',
 			'/php:\/\/(input|filter)/i',
 			'/base64_decode\s*\(/i',
-			'/\$\{.*\}/',                     // Một số dạng template/RCE.
+			'/\$\{[^}]{0,200}\}/',                   // Một số dạng template/RCE.
 		),
 		// Thực thi mã từ xa / PHP Object Injection / tải mã độc.
 		'rce' => array(
@@ -110,7 +113,7 @@ class MT_Sec_Firewall {
 		}
 
 		// Nếu không có query string và không có POST -> request sạch, dừng sớm.
-		$has_payload = ( '' !== $qs ) || ! empty( $_POST );
+		$has_payload = ( '' !== $qs ) || ! empty( $_POST ) || $this->is_json();
 		if ( ! $has_payload ) {
 			return;
 		}
@@ -141,18 +144,67 @@ class MT_Sec_Firewall {
 		if ( ! empty( $_GET ) ) {
 			$haystack .= ' ' . $this->flatten( wp_unslash( $_GET ) );
 		}
-		$haystack = strtolower( $haystack );
+		$haystack = self::normalize( $haystack );
+		$json     = $this->is_json() ? self::normalize( $this->json_body() ) : '';
 
 		foreach ( self::PATTERNS as $rule => $patterns ) {
-			if ( empty( $this->s[ 'fw_block_' . $rule ] ) ) {
+			if ( empty( $this->s[ 'fw_block_' . str_replace( '_loose', '', $rule ) ] ) ) {
 				continue;
 			}
+			$strict = 'sqli' === $rule || 'rce' === $rule; // Nhóm mẫu đủ chặt để soi JSON.
 			foreach ( $patterns as $p ) {
-				if ( preg_match( $p, $haystack ) ) {
+				if ( preg_match( $p, $haystack ) || ( '' !== $json && $strict && preg_match( $p, $json ) ) ) {
 					$this->block();
 				}
 			}
 		}
+	}
+
+	/**
+	 * Request gửi thân JSON (REST API)? Dữ liệu này không nằm trong $_POST.
+	 *
+	 * @return bool
+	 */
+	private function is_json() {
+		return isset( $_SERVER['CONTENT_TYPE'] ) && false !== stripos( (string) $_SERVER['CONTENT_TYPE'], 'json' );
+	}
+
+	/**
+	 * Nội dung JSON đã giải mã (giới hạn 1MB).
+	 *
+	 * @return string
+	 */
+	private function json_body() {
+		$raw  = (string) file_get_contents( 'php://input', false, null, 0, MB_IN_BYTES );
+		$data = json_decode( $raw, true );
+		return is_array( $data ) ? $this->flatten( $data ) : $raw;
+	}
+
+	/**
+	 * Đưa dữ liệu về một dạng trước khi dò mẫu: chữ thường, bỏ chú thích SQL, gộp khoảng trắng —
+	 * để chú thích chen giữa từ khóa, xuống dòng hay hàng nghìn dấu cách không lách được. Chạy tuyến tính.
+	 *
+	 * @param string $str Dữ liệu.
+	 * @return string
+	 */
+	private static function normalize( $str ) {
+		$parts = explode( '/*', strtolower( $str ) );
+		$out   = array_shift( $parts );
+		foreach ( $parts as $p ) {
+			if ( '' !== $p && '!' === $p[0] ) {
+				$p = ltrim( substr( $p, 1 ), '0123456789' ); // Chú thích phiên bản MySQL: nội dung VẪN chạy.
+			} else {
+				$end = strpos( $p, '*/' );
+				$p   = false === $end ? $p : substr( $p, $end + 2 );
+			}
+			$out .= ' ' . $p;
+		}
+		$out   = str_replace( '*/', ' ', $out );
+		if ( $parts ) {
+			$out .= ' ' . strtolower( $str ); // Giữ cả bản gốc: mã độc có thể nằm ngay trong chú thích.
+		}
+		$clean = preg_replace( '/[\s\x00]++/', ' ', $out );
+		return null === $clean ? $out : $clean;
 	}
 
 	/**
@@ -260,11 +312,14 @@ class MT_Sec_Firewall {
 	 * @return string
 	 */
 	private function flatten( $arr, $depth = 0 ) {
-		if ( $depth > 3 || ! is_array( $arr ) ) {
+		if ( $depth > 20 || ! is_array( $arr ) ) {
 			return is_scalar( $arr ) ? (string) $arr : '';
 		}
 		$out = '';
-		foreach ( $arr as $v ) {
+		foreach ( $arr as $k => $v ) {
+			if ( is_string( $k ) ) {
+				$out .= ' ' . $k; // Tên biến cũng do khách đặt.
+			}
 			if ( is_array( $v ) ) {
 				$out .= ' ' . $this->flatten( $v, $depth + 1 );
 			} elseif ( is_scalar( $v ) ) {

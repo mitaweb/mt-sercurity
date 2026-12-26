@@ -77,7 +77,7 @@ class MT_Sec_Login_Url {
 	public function intercept() {
 		$path = $this->request_path();
 
-		$is_wplogin = ( false !== strpos( $_SERVER['REQUEST_URI'], 'wp-login.php' ) );
+		$is_wplogin = isset( $GLOBALS['pagenow'] ) && 'wp-login.php' === $GLOBALS['pagenow']; // Theo file thật, không theo URL (né /wp-login%2Ephp).
 
 		// 1) Truy cập đúng slug -> tải wp-login.php.
 		if ( $path === $this->slug ) {
@@ -91,12 +91,21 @@ class MT_Sec_Login_Url {
 
 		// 2) Truy cập trực tiếp wp-login.php -> trả 404 (ẩn).
 		if ( $is_wplogin && empty( $GLOBALS['mt_sec_login_ok'] ) ) {
-			// Cho phép logout/postpass/luồng nội bộ POST hợp lệ đi qua action an toàn.
-			$action = isset( $_REQUEST['action'] ) ? $_REQUEST['action'] : '';
-			$allowed_actions = array( 'logout', 'postpass', 'rp', 'resetpass', 'confirmaction' );
-			if ( in_array( $action, $allowed_actions, true ) ) {
+			// Chỉ để ngỏ các việc không cần (và không làm lộ) trang đăng nhập. "key"/"checkemail" khiến
+			// WordPress đổi sang form khác bất kể action -> không cho đi kèm.
+			$action  = isset( $_REQUEST['action'] ) ? $_REQUEST['action'] : '';
+			$allowed = array( 'postpass', 'confirmaction' );
+			if ( is_user_logged_in() ) {
+				$allowed[] = 'logout';
+			}
+			if ( in_array( $action, $allowed, true ) && ! isset( $_GET['key'] ) && ! isset( $_GET['checkemail'] ) ) {
 				return;
 			}
+			$this->deny();
+		}
+
+		// 3) wp-signup.php trên site đơn chỉ chuyển hướng tới trang đăng ký -> lộ đường dẫn ẩn.
+		if ( ! is_multisite() && isset( $GLOBALS['pagenow'] ) && 'wp-signup.php' === $GLOBALS['pagenow'] ) {
 			$this->deny();
 		}
 	}
@@ -109,12 +118,10 @@ class MT_Sec_Login_Url {
 		if ( ! is_admin() ) {
 			return; // Chỉ xử lý khu vực quản trị.
 		}
-		// Cho phép các endpoint hợp lệ mà front-end cần gọi.
-		if ( ( defined( 'DOING_AJAX' ) && DOING_AJAX ) || ( defined( 'DOING_CRON' ) && DOING_CRON ) ) {
-			return;
-		}
-		$uri = isset( $_SERVER['REQUEST_URI'] ) ? $_SERVER['REQUEST_URI'] : '';
-		if ( false !== strpos( $uri, 'admin-ajax.php' ) || false !== strpos( $uri, 'admin-post.php' ) ) {
+		// Cho phép các endpoint front-end cần gọi. Xét theo file thật: chuỗi "admin-ajax.php" trong
+		// URL hay cờ DOING_AJAX (async-upload.php) đều do khách tạo ra được.
+		global $pagenow;
+		if ( in_array( $pagenow, array( 'admin-ajax.php', 'admin-post.php' ), true ) ) {
 			return;
 		}
 		if ( is_user_logged_in() ) {
@@ -166,7 +173,8 @@ class MT_Sec_Login_Url {
 	 * @return string
 	 */
 	public function filter_login_url( $url, $path, $scheme = null, $blog_id = null ) {
-		if ( is_string( $path ) && false !== strpos( $path, 'wp-login.php' ) ) {
+		// Form mở bài có mật khẩu hiện cho mọi khách -> giữ nguyên wp-login.php để không lộ đường dẫn ẩn.
+		if ( is_string( $path ) && false !== strpos( $path, 'wp-login.php' ) && false === strpos( $path, 'action=postpass' ) ) {
 			$url = str_replace( 'wp-login.php', $this->slug, $url );
 		}
 		return $url;

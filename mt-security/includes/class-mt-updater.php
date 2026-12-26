@@ -19,7 +19,7 @@ class MT_Sec_Updater {
 	const REPO          = 'mitaweb/mt-sercurity';
 	const BRANCH        = 'main';
 	const SLUG          = 'mt-security';
-	const HOMEPAGE = 'https://mtdigital.vn/mt-security-plugin-bao-mat-wordpress/';
+	const HOMEPAGE      = 'https://mtdigital.vn/mt-security-plugin-bao-mat-wordpress/';
 	const CACHE         = 'mt_sec_update_manifest';
 	const CACHE_TTL     = 6 * HOUR_IN_SECONDS;
 	const FAIL_TTL      = HOUR_IN_SECONDS;

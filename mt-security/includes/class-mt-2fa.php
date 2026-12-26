@@ -25,6 +25,13 @@ class MT_Sec_Two_Factor {
 	 */
 	private $s;
 
+	/**
+	 * ID user vừa nhập đúng mã trong request này.
+	 *
+	 * @var int
+	 */
+	private $verified = 0;
+
 	const META_SECRET  = 'mt_sec_2fa_secret';
 	const META_ACTIVE  = 'mt_sec_2fa_active';
 	const META_BACKUP  = 'mt_sec_2fa_backup';
@@ -126,7 +133,7 @@ class MT_Sec_Two_Factor {
 	 * @return mixed
 	 */
 	public function verify_step( $user ) {
-		if ( empty( $_POST['mt_2fa_token'] ) || ! isset( $_POST['mt_2fa_code'] ) ) {
+		if ( empty( $_POST['mt_2fa_token'] ) ) {
 			return $user;
 		}
 
@@ -151,7 +158,7 @@ class MT_Sec_Two_Factor {
 			$this->render_form( '', '', __( 'Nhập sai mã quá nhiều lần. Tài khoản tạm khóa 2FA trong 15 phút.', 'mt-security' ), true );
 		}
 
-		$raw     = (string) wp_unslash( $_POST['mt_2fa_code'] );
+		$raw     = isset( $_POST['mt_2fa_code'] ) && is_string( $_POST['mt_2fa_code'] ) ? wp_unslash( $_POST['mt_2fa_code'] ) : '';
 		$digits  = preg_replace( '/\D/', '', $raw );
 		$ok      = false;
 
@@ -179,6 +186,7 @@ class MT_Sec_Two_Factor {
 			delete_transient( $this->pending_key( $token ) );
 			delete_transient( $fail_key );
 			$verified = get_user_by( 'id', $user_id );
+			$this->verified = $verified ? $user_id : 0;
 			return $verified ? $verified : $user;
 		}
 
@@ -199,8 +207,9 @@ class MT_Sec_Two_Factor {
 		if ( ! ( $user instanceof WP_User ) ) {
 			return $user;
 		}
-		if ( ! empty( $_POST['mt_2fa_token'] ) ) {
-			return $user; // Đã ở bước xác minh.
+		// Chỉ tin kết quả do verify_step() xác nhận trong chính request này, KHÔNG tin trường form gửi lên.
+		if ( $this->verified > 0 && $this->verified === (int) $user->ID ) {
+			return $user;
 		}
 		if ( ! $this->needs_2fa( $user ) ) {
 			return $user;

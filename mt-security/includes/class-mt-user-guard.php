@@ -25,6 +25,11 @@ class MT_Sec_User_Guard {
 	/**
 	 * Tên option lưu danh sách admin đã được duyệt (baseline).
 	 */
+	/**
+	 * Quyền tương đương quản trị viên: có một trong các quyền này là điều khiển được website.
+	 */
+	const ADMIN_CAPS = array( 'manage_options', 'install_plugins', 'activate_plugins', 'edit_plugins', 'install_themes', 'edit_themes', 'promote_users' );
+
 	const AUTHORIZED_OPTION = 'mt_sec_authorized_admins';
 
 	/**
@@ -154,6 +159,9 @@ class MT_Sec_User_Guard {
 			// Bắt cả trường hợp exploit ghi thẳng usermeta wp_capabilities (bỏ qua set_role).
 			add_action( 'added_user_meta', array( $this, 'on_caps_meta' ), 10, 4 );
 			add_action( 'updated_user_meta', array( $this, 'on_caps_meta' ), 10, 4 );
+			// Chiếm admin thật: lỗ hổng cho khách đổi email / mật khẩu của tài khoản quản trị.
+			add_filter( 'wp_pre_insert_user_data', array( $this, 'protect_admin_login' ), 9999, 3 );
+			add_action( 'wp_set_password', array( $this, 'on_admin_password' ), 10, 2 );
 
 			// Xử lý thao tác trong admin (duyệt / gỡ quyền / xóa).
 			if ( is_admin() ) {
@@ -219,9 +227,95 @@ class MT_Sec_User_Guard {
 	 * @param string[] $old_roles Vai trò cũ.
 	 */
 	public function on_set_role( $user_id, $role, $old_roles ) {
-		if ( 'administrator' === $role && ! in_array( 'administrator', (array) $old_roles, true ) ) {
+		if ( ! in_array( $role, (array) $old_roles, true ) && self::caps_admin_like( array( $role => true ) ) ) {
 			$this->guard_user( $user_id, 'elevated' );
 		}
+	}
+
+	/**
+	 * Mảng quyền (dạng wp_capabilities) có cho quyền quản trị không — qua vai trò administrator,
+	 * vai trò tự tạo, hay quyền gắn thẳng.
+	 *
+	 * @param mixed $caps Mảng quyền/vai trò => bool.
+	 * @return bool
+	 */
+	public static function caps_admin_like( $caps ) {
+		foreach ( is_array( $caps ) ? array_keys( array_filter( $caps ) ) : array() as $name ) {
+			if ( 'administrator' === $name || in_array( $name, self::ADMIN_CAPS, true ) ) {
+				return true;
+			}
+			$role = get_role( $name );
+			if ( $role && array_intersect( self::ADMIN_CAPS, array_keys( array_filter( $role->capabilities ) ) ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Hạ về Subscriber. set_role() chỉ gỡ vai trò, không gỡ quyền gắn thẳng -> phải xóa sạch trước.
+	 *
+	 * @param int $user_id User ID.
+	 */
+	private static function demote( $user_id ) {
+		$user = new WP_User( $user_id );
+		$user->remove_all_caps();
+		$user->set_role( 'subscriber' );
+	}
+
+	/**
+	 * Tài khoản đích là admin đã duyệt, còn người thao tác thì không?
+	 *
+	 * @param int $user_id User ID.
+	 * @return bool
+	 */
+	private static function stranger_on_admin( $user_id ) {
+		if ( ( defined( 'WP_CLI' ) && WP_CLI ) || ( defined( 'DOING_CRON' ) && DOING_CRON ) ) {
+			return false;
+		}
+		return self::is_authorized( (int) $user_id ) && ! self::is_authorized( get_current_user_id() );
+	}
+
+	/**
+	 * Giữ nguyên email & mật khẩu của admin đã duyệt khi người khác sửa qua wp_update_user().
+	 * "Quên mật khẩu" của WordPress không đi đường này nên vẫn dùng được.
+	 *
+	 * @param array    $data    Dữ liệu sắp ghi.
+	 * @param bool     $update  Đang cập nhật?
+	 * @param int|null $user_id User ID.
+	 * @return array
+	 */
+	public function protect_admin_login( $data, $update, $user_id ) {
+		if ( ! $update || ! self::stranger_on_admin( $user_id ) ) {
+			return $data;
+		}
+		$old     = get_userdata( $user_id );
+		$blocked = array();
+		foreach ( array( 'user_email' => 'email', 'user_pass' => __( 'mật khẩu', 'mt-security' ) ) as $field => $label ) {
+			if ( $old && isset( $data[ $field ] ) && $data[ $field ] !== $old->$field ) {
+				$data[ $field ] = $old->$field;
+				$blocked[]      = $label;
+			}
+		}
+		if ( $blocked && class_exists( 'MT_Sec_Integrity' ) ) {
+			MT_Sec_Integrity::record( 'takeover_blocked', $old->user_login . ': ' . implode( ', ', $blocked ), true );
+		}
+		return $data;
+	}
+
+	/**
+	 * Báo khi mật khẩu admin đã duyệt bị đổi mà không phải do admin đang đăng nhập (đặt lại mật khẩu).
+	 *
+	 * @param string $password Mật khẩu (không dùng).
+	 * @param int    $user_id  User ID.
+	 */
+	public function on_admin_password( $password, $user_id ) {
+		// WordPress tự băm lại mật khẩu ngay lúc đăng nhập -> không phải đổi mật khẩu.
+		if ( doing_filter( 'authenticate' ) || ! self::stranger_on_admin( $user_id ) || ! class_exists( 'MT_Sec_Integrity' ) ) {
+			return;
+		}
+		$user = get_userdata( $user_id );
+		MT_Sec_Integrity::record( 'admin_password', $user ? $user->user_login : (string) $user_id, true );
 	}
 
 	/**
@@ -234,7 +328,7 @@ class MT_Sec_User_Guard {
 	 */
 	public function on_caps_meta( $meta_id, $user_id, $meta_key, $meta_value ) {
 		global $wpdb;
-		if ( $wpdb->prefix . 'capabilities' !== $meta_key || ! is_array( $meta_value ) || empty( $meta_value['administrator'] ) ) {
+		if ( strtolower( $wpdb->prefix ) . 'capabilities' !== MT_Security::norm_key( $meta_key ) || ! self::caps_admin_like( $meta_value ) ) {
 			return;
 		}
 		// Đường set_role() bình thường đã có hook set_user_role xử lý ngay sau đó; ở đây chỉ
@@ -279,7 +373,7 @@ class MT_Sec_User_Guard {
 			return;
 		}
 		$user = get_userdata( $user_id );
-		if ( ! $user || ! in_array( 'administrator', (array) $user->roles, true ) ) {
+		if ( ! $user || ! self::caps_admin_like( $user->caps ) ) {
 			return;
 		}
 
@@ -304,8 +398,7 @@ class MT_Sec_User_Guard {
 		$this->alert_rogue_admin( $user, $context, $will_demote, $anon_block && ! $hard_block );
 
 		if ( $will_demote ) {
-			$obj = new WP_User( $user_id );
-			$obj->set_role( 'subscriber' );
+			self::demote( $user_id );
 			$count = (int) get_option( 'mt_sec_blocked_admins', 0 );
 			update_option( 'mt_sec_blocked_admins', $count + 1, false );
 
@@ -354,9 +447,11 @@ class MT_Sec_User_Guard {
 		$meta_key = $wpdb->prefix . 'capabilities';
 		$ids      = $wpdb->get_col(
 			$wpdb->prepare(
-				"SELECT user_id FROM {$wpdb->usermeta} WHERE meta_key = %s AND meta_value LIKE %s",
+				"SELECT user_id FROM {$wpdb->usermeta} WHERE meta_key = %s AND ( meta_value LIKE %s OR meta_value LIKE %s OR meta_value LIKE %s )",
 				$meta_key,
-				'%administrator%'
+				'%administrator%',
+				'%manage_options%', // Quyền gắn thẳng vào tài khoản, không qua vai trò.
+				'%install_plugins%'
 			)
 		);
 		return array_map( 'intval', (array) $ids );
@@ -387,7 +482,7 @@ class MT_Sec_User_Guard {
 				'email'      => $u->user_email,
 				'registered' => $u->user_registered,
 				'authorized' => in_array( $id, $authorized, true ),
-				'hidden'     => ! in_array( $id, $visible, true ), // Có trong DB nhưng bị ẩn khỏi danh sách.
+				'hidden'     => in_array( 'administrator', (array) $u->roles, true ) && ! in_array( $id, $visible, true ), // Có trong DB nhưng bị ẩn khỏi danh sách.
 			);
 		}
 		return $report;
@@ -427,7 +522,7 @@ class MT_Sec_User_Guard {
 		} elseif ( 'revoke' === $action ) {
 			// Không tự gỡ quyền chính mình để tránh mất quyền.
 			if ( $uid !== get_current_user_id() ) {
-				( new WP_User( $uid ) )->set_role( 'subscriber' );
+				self::demote( $uid );
 				self::save_authorized( array_diff( $authorized, array( $uid ) ) );
 			}
 		} elseif ( 'delete' === $action ) {

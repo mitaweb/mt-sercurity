@@ -3,7 +3,7 @@
  * Plugin Name:       MT Security
  * Plugin URI:        https://mtdigital.vn/mt-security-plugin-bao-mat-wordpress/
  * Description:       Bộ bảo mật toàn diện cho WordPress: tường lửa (WAF), chống dò mật khẩu, đăng nhập 2 lớp (2FA), đổi đường dẫn đăng nhập, chặn admin trái phép, chống mã độc & cài cắm, quét toàn vẹn file, chống spam bình luận. Tối ưu tốc độ, không làm chậm website.
- * Version:           1.4.0
+ * Version:           1.5.0
  * Requires at least: 5.3
  * Requires PHP:      7.2
  * Author:            MT DIGITAL
@@ -20,7 +20,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // ----- Hằng số -----
-define( 'MT_SEC_VERSION', '1.4.0' );
+define( 'MT_SEC_VERSION', '1.5.0' );
 define( 'MT_SEC_FILE', __FILE__ );
 define( 'MT_SEC_DIR', plugin_dir_path( __FILE__ ) );
 define( 'MT_SEC_URL', plugin_dir_url( __FILE__ ) );

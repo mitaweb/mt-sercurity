@@ -4,7 +4,7 @@ Tags: security, firewall, 2fa, anti-spam, brute force, hide login, xmlrpc
 Requires at least: 5.3
 Tested up to: 6.7
 Requires PHP: 7.2
-Stable tag: 1.4.0
+Stable tag: 1.5.0
 License: GPLv2 or later
 
 Bộ bảo mật toàn diện, nhẹ và nhanh cho WordPress.
@@ -41,6 +41,18 @@ Bộ bảo mật toàn diện, nhẹ và nhanh cho WordPress.
 * Nếu dùng Cloudflare/Proxy, bật tùy chọn "Đang dùng Cloudflare/Proxy tin cậy" để lấy đúng IP và whitelist IP của bạn.
 
 == Changelog ==
+
+= 1.5.0 =
+**Bản vá bảo mật quan trọng, nên cập nhật ngay**, nhất là website đang bật đăng nhập 2 lớp.
+* Vá lỗi nghiêm trọng: người đã biết mật khẩu có thể vượt qua bước nhập mã của đăng nhập 2 lớp.
+* Vá các đường làm lộ đường dẫn đăng nhập đã đổi.
+* Khóa cấu hình quan trọng: chặn cả tên viết biến thể, chặn xóa cấu hình, chặn thêm quyền quản trị cho vai trò khác.
+* Chống nâng quyền: bắt cả tài khoản được gắn thẳng quyền quản trị mà không mang vai trò Administrator; khi hạ quyền thì gỡ sạch mọi quyền.
+* Mới: chặn người lạ đổi email/mật khẩu của quản trị viên đã duyệt; gửi email báo khi mật khẩu quản trị viên được đặt lại.
+* Tường lửa: soi thêm dữ liệu JSON (REST API), chống các kiểu viết lách mẫu, giới hạn thời gian dò.
+* Quét hằng ngày: thêm tài khoản quản trị chưa duyệt/bị ẩn, file cấu hình lạ trong uploads, và cả plugin đã tắt. Tự khôi phục .htaccess trong uploads nếu bị sửa.
+* Khóa IP: địa chỉ IPv6 tính theo dải /64; không tin header IP do khách tự khai khi website chạy sau proxy nội bộ.
+* Sửa: trang có chữ "wp-login.php" trong địa chỉ (vd kết quả tìm kiếm) không còn bị báo 404.
 
 = 1.4.0 =
 Làm gọn plugin, không bỏ lớp bảo vệ nào.

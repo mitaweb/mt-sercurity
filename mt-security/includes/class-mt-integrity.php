@@ -94,9 +94,9 @@ class MT_Sec_Integrity {
 
 		// ----- Khóa option quan trọng trước kẻ lạ -----
 		if ( ! empty( $this->s['lock_critical_options'] ) ) {
-			foreach ( self::CRITICAL_OPTIONS as $opt ) {
-				add_filter( 'pre_update_option_' . $opt, array( $this, 'guard_option' ), 1, 3 );
-			}
+			// Hook chung (không theo từng tên) vì tên option viết hoa/có dấu vẫn trúng cùng dòng trong DB.
+			add_filter( 'pre_update_option', array( $this, 'guard_update' ), 1, 3 );
+			add_action( 'delete_option', array( $this, 'guard_delete' ), 1 );
 			// Nếu DB đã bị sửa thẳng default_role = vai trò có quyền quản trị -> ép về subscriber.
 			add_filter( 'option_default_role', array( $this, 'safe_default_role' ), 9999 );
 		}
@@ -240,7 +240,7 @@ class MT_Sec_Integrity {
 	 * @return mixed
 	 */
 	public function gate_rest_plugins( $result, $server, $request ) {
-		if ( null !== $result || 'GET' === $request->get_method() || 0 !== strpos( $request->get_route(), '/wp/v2/plugins' ) ) {
+		if ( null !== $result || 'GET' === $request->get_method() || 0 !== stripos( $request->get_route(), '/wp/v2/plugins' ) ) {
 			return $result;
 		}
 		if ( $this->is_locked_user() ) {
@@ -273,6 +273,80 @@ class MT_Sec_Integrity {
 			unset( $actions['activate-selected'], $actions['deactivate-selected'], $actions['delete-selected'], $actions['network-activate-selected'], $actions['network-deactivate-selected'] );
 		}
 		return $actions;
+	}
+
+	/**
+	 * Lọc mọi lần ghi option, chỉ xét các option quan trọng.
+	 *
+	 * @param mixed  $value     Giá trị mới.
+	 * @param string $option    Tên option.
+	 * @param mixed  $old_value Giá trị cũ.
+	 * @return mixed
+	 */
+	public function guard_update( $value, $option, $old_value ) {
+		$name = MT_Security::norm_key( $option );
+		if ( in_array( $name, self::CRITICAL_OPTIONS, true ) ) {
+			return $this->guard_option( $value, $old_value, $name );
+		}
+		return self::roles_option() === $name ? $this->guard_roles( $value, $old_value ) : $value;
+	}
+
+	/**
+	 * Tên option chứa bảng vai trò & quyền.
+	 *
+	 * @return string
+	 */
+	private static function roles_option() {
+		global $wpdb;
+		return strtolower( $wpdb->prefix ) . 'user_roles';
+	}
+
+	/**
+	 * Người lạ không được thêm quyền quản trị cho vai trò khác (vd biến mọi Subscriber thành admin).
+	 * Chỉ gỡ đúng các quyền nguy hiểm vừa thêm, phần còn lại vẫn lưu để plugin khác nâng cấp bình thường.
+	 *
+	 * @param mixed $value     Bảng vai trò mới.
+	 * @param mixed $old_value Bảng vai trò cũ.
+	 * @return mixed
+	 */
+	private function guard_roles( $value, $old_value ) {
+		if ( $value === $old_value || ! is_array( $old_value ) || self::trusted_context() ) {
+			return $value;
+		}
+		if ( ! is_array( $value ) || empty( $value['administrator'] ) ) {
+			$this->log( 'option_blocked', 'user_roles', true );
+			return $old_value;
+		}
+		$blocked = array();
+		foreach ( $value as $role => $def ) {
+			if ( 'administrator' === $role || empty( $def['capabilities'] ) || ! is_array( $def['capabilities'] ) ) {
+				continue;
+			}
+			foreach ( MT_Sec_User_Guard::ADMIN_CAPS as $cap ) {
+				if ( ! empty( $def['capabilities'][ $cap ] ) && empty( $old_value[ $role ]['capabilities'][ $cap ] ) ) {
+					unset( $value[ $role ]['capabilities'][ $cap ] );
+					$blocked[] = $role . ' + ' . $cap;
+				}
+			}
+		}
+		if ( $blocked ) {
+			$this->log( 'option_blocked', 'user_roles: ' . self::short( $blocked ), true );
+		}
+		return $value;
+	}
+
+	/**
+	 * Người lạ không được xóa option quan trọng (vd xóa danh sách admin đã duyệt để lập lại từ đầu).
+	 *
+	 * @param string $option Tên option.
+	 */
+	public function guard_delete( $option ) {
+		$name = MT_Security::norm_key( $option );
+		if ( ( ! in_array( $name, self::CRITICAL_OPTIONS, true ) && self::roles_option() !== $name ) || self::trusted_context() ) {
+			return;
+		}
+		$this->log( 'option_blocked', sprintf( __( 'xóa %s', 'mt-security' ), $name ), true );
+		wp_die( '403 Forbidden', '', array( 'response' => 403 ) );
 	}
 
 	/**
@@ -512,6 +586,8 @@ class MT_Sec_Integrity {
 			'option_blocked'   => __( 'ĐÃ CHẶN thay đổi cấu hình quan trọng', 'mt-security' ),
 			'action_blocked'   => __( 'ĐÃ CHẶN bật/tắt/xóa plugin bởi admin chưa duyệt', 'mt-security' ),
 			'admin_blocked'    => __( 'ĐÃ CHẶN tạo/nâng quyền admin trái phép', 'mt-security' ),
+			'takeover_blocked' => __( 'ĐÃ CHẶN đổi email/mật khẩu quản trị viên bởi người lạ', 'mt-security' ),
+			'admin_password'   => __( 'Mật khẩu quản trị viên vừa được đặt lại', 'mt-security' ),
 			'scan_issues'      => __( 'Quét phát hiện dấu hiệu mã độc', 'mt-security' ),
 			'update_rejected'  => __( 'ĐÃ HỦY cập nhật MT Security: gói không khớp SHA-256', 'mt-security' ),
 			'account_locked'   => __( 'Tạm khóa đăng nhập tài khoản (bị dò mật khẩu từ nhiều IP)', 'mt-security' ),

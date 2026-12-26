@@ -149,9 +149,13 @@ class MT_Sec_Hardening {
 		if ( is_admin() ) {
 			return;
 		}
-		if ( isset( $_GET['author'] ) && ! empty( $_GET['author'] ) ) {
+		// WordPress đọc biến "author" từ cả $_GET lẫn $_POST.
+		foreach ( array( $_GET, $_POST ) as $src ) { // phpcs:ignore
+			if ( empty( $src['author'] ) ) {
+				continue;
+			}
 			// Số (kể cả dạng mảng author[]=1) -> đây là kiểu dò username.
-			$a = is_array( $_GET['author'] ) ? reset( $_GET['author'] ) : $_GET['author'];
+			$a = is_array( $src['author'] ) ? reset( $src['author'] ) : $src['author'];
 			if ( ! is_scalar( $a ) || preg_match( '/^\s*-?\d+/', (string) $a ) ) {
 				wp_safe_redirect( home_url(), 301 );
 				exit;

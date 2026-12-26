@@ -63,6 +63,17 @@ class MT_Sec_Bruteforce {
 		return MT_Security::get_ip( ! empty( $this->s['fw_trust_proxy'] ) );
 	}
 
+	/**
+	 * Khóa đếm theo IP. Một thuê bao IPv6 có cả dải /64 nên đếm theo dải, tránh né khóa bằng đổi IP.
+	 *
+	 * @param string $ip IP.
+	 * @return string
+	 */
+	private static function ip_id( $ip ) {
+		$bin = false !== strpos( $ip, ':' ) ? @inet_pton( $ip ) : false; // phpcs:ignore
+		return $bin && 0 !== strpos( $bin, str_repeat( "\0", 10 ) ) ? bin2hex( substr( $bin, 0, 8 ) ) : $ip;
+	}
+
 	private function key( $type, $id ) {
 		return 'mt_sec_' . $type . '_' . md5( (string) $id );
 	}
@@ -166,7 +177,7 @@ class MT_Sec_Bruteforce {
 			return $user; // Chính chủ trên trình duyệt quen.
 		}
 
-		$left = max( $this->lock_left( 'ip', $ip ), $target ? $this->lock_left( 'user', $target->ID ) : 0 );
+		$left = max( $this->lock_left( 'ip', self::ip_id( $ip ) ), $target ? $this->lock_left( 'user', $target->ID ) : 0 );
 		if ( $left > 0 ) {
 			$this->blocked = (string) ceil( $left / 60 );
 			remove_filter( 'authenticate', 'wp_authenticate_username_password', 20 );
@@ -214,17 +225,18 @@ class MT_Sec_Bruteforce {
 		$lock_min = max( 1, (int) $this->s['bf_lockout_minutes'] );
 
 		// 1) Theo IP.
-		$attempts = (int) get_transient( $this->key( 'bf', $ip ) ) + 1;
-		set_transient( $this->key( 'bf', $ip ), $attempts, $lock_min * MINUTE_IN_SECONDS );
+		$id       = self::ip_id( $ip );
+		$attempts = (int) get_transient( $this->key( 'bf', $id ) ) + 1;
+		set_transient( $this->key( 'bf', $id ), $attempts, $lock_min * MINUTE_IN_SECONDS );
 		if ( $attempts >= $max ) {
-			$strikes = (int) get_transient( $this->key( 'strikes', $ip ) ) + 1;
-			set_transient( $this->key( 'strikes', $ip ), $strikes, DAY_IN_SECONDS );
+			$strikes = (int) get_transient( $this->key( 'strikes', $id ) ) + 1;
+			set_transient( $this->key( 'strikes', $id ), $strikes, DAY_IN_SECONDS );
 
 			$long     = ! empty( $this->s['bf_long_lockout'] ) && $strikes >= max( 1, (int) $this->s['bf_long_threshold'] );
 			$duration = $long ? (int) $this->s['bf_long_lockout'] * HOUR_IN_SECONDS : $lock_min * MINUTE_IN_SECONDS;
 
-			set_transient( $this->key( 'ip_lock', $ip ), time() + $duration, $duration );
-			delete_transient( $this->key( 'bf', $ip ) );
+			set_transient( $this->key( 'ip_lock', $id ), time() + $duration, $duration );
+			delete_transient( $this->key( 'bf', $id ) );
 			update_option( 'mt_sec_bf_locks', (int) get_option( 'mt_sec_bf_locks', 0 ) + 1, false );
 		}
 
@@ -260,10 +272,10 @@ class MT_Sec_Bruteforce {
 		// khoản thường (vd đăng ký thành viên) sẽ đăng nhập xen kẽ để reset bộ đếm mãi mãi.
 		require_once MT_SEC_DIR . 'includes/class-mt-user-guard.php';
 		if ( MT_Sec_User_Guard::has_baseline() && MT_Sec_User_Guard::is_authorized( $user->ID ) ) {
-			$ip = $this->ip();
-			delete_transient( $this->key( 'bf', $ip ) );
-			delete_transient( $this->key( 'ip_lock', $ip ) );
-			delete_transient( $this->key( 'strikes', $ip ) );
+			$id = self::ip_id( $this->ip() );
+			delete_transient( $this->key( 'bf', $id ) );
+			delete_transient( $this->key( 'ip_lock', $id ) );
+			delete_transient( $this->key( 'strikes', $id ) );
 		}
 	}
 }

@@ -288,21 +288,51 @@ final class MT_Security {
 			return $remote; // Kết nối trực tiếp từ Internet -> bỏ qua mọi header tự khai.
 		}
 
-		$headers = $from_cf ? array( 'HTTP_CF_CONNECTING_IP' ) : array( 'HTTP_CF_CONNECTING_IP', 'HTTP_X_REAL_IP', 'HTTP_X_FORWARDED_FOR' );
-		foreach ( $headers as $h ) {
-			if ( empty( $_SERVER[ $h ] ) ) {
-				continue;
-			}
-			$parts = array_map( 'trim', explode( ',', (string) $_SERVER[ $h ] ) );
-			// X-Forwarded-For: client, proxy1, proxy2 — lấy IP công khai gần proxy nhất (phải sang trái),
-			// vì phần đầu chuỗi do client tự ghi được.
-			foreach ( array_reverse( $parts ) as $maybe ) {
-				if ( filter_var( $maybe, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE ) ) {
-					return $maybe;
-				}
+		if ( $from_cf ) {
+			$ip = self::public_ip( 'HTTP_CF_CONNECTING_IP' );
+			return $ip ? $ip : $remote;
+		}
+
+		// Proxy nội bộ (nginx, cân bằng tải): tin địa chỉ do proxy ghi. CF-Connecting-IP chỉ đáng tin
+		// khi proxy cho biết nó nhận request từ Cloudflare; nếu không, khách tự khai được header này.
+		$ip = self::public_ip( 'HTTP_X_FORWARDED_FOR' );
+		$ip = $ip ? $ip : self::public_ip( 'HTTP_X_REAL_IP' );
+		if ( ! $ip || self::ip_in_ranges( $ip, self::CLOUDFLARE_RANGES ) ) {
+			$cf = self::public_ip( 'HTTP_CF_CONNECTING_IP' );
+			$ip = $cf ? $cf : $ip;
+		}
+		return $ip ? $ip : $remote;
+	}
+
+	/**
+	 * IP công khai gần proxy nhất trong một header (đọc từ phải sang trái, vì phần đầu
+	 * chuỗi X-Forwarded-For do client tự ghi được).
+	 *
+	 * @param string $header Khóa trong $_SERVER.
+	 * @return string Rỗng nếu không có.
+	 */
+	private static function public_ip( $header ) {
+		if ( empty( $_SERVER[ $header ] ) ) {
+			return '';
+		}
+		foreach ( array_reverse( explode( ',', (string) $_SERVER[ $header ] ) ) as $maybe ) {
+			$maybe = trim( $maybe );
+			if ( filter_var( $maybe, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE ) ) {
+				return $maybe;
 			}
 		}
-		return $remote;
+		return '';
+	}
+
+	/**
+	 * Chuẩn hóa tên option / meta key giống cách MySQL so sánh (không phân biệt hoa/thường, dấu).
+	 * Nếu so sánh nguyên văn, kẻ tấn công ghi "Default_Role" hay "wp_cãpabilities" sẽ lách được.
+	 *
+	 * @param string $key Tên.
+	 * @return string
+	 */
+	public static function norm_key( $key ) {
+		return strtolower( remove_accents( trim( (string) $key ) ) );
 	}
 
 	/**

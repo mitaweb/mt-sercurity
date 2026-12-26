@@ -45,9 +45,6 @@ class MT_Sec_Scanner {
 		}
 		$file    = trailingslashit( $up['basedir'] ) . '.htaccess';
 		$current = file_exists( $file ) ? (string) file_get_contents( $file ) : '';
-		if ( false !== strpos( $current, '# BEGIN ' . self::HTACCESS_MARKER ) ) {
-			return true;
-		}
 		$block = "# BEGIN " . self::HTACCESS_MARKER . "\n"
 			. "# Chặn chạy file PHP trong uploads (chống webshell)\n"
 			. "<FilesMatch \"\\.(?i:php[0-9]?|phtml|phar|pht|phps|cgi|pl|py|sh|shtml)$\">\n"
@@ -57,8 +54,24 @@ class MT_Sec_Scanner {
 			. "<IfModule mod_php.c>\n  php_flag engine off\n</IfModule>\n"
 			. "<IfModule mod_php7.c>\n  php_flag engine off\n</IfModule>\n"
 			. "# END " . self::HTACCESS_MARKER . "\n";
-		$new = '' === $current ? $block : rtrim( $current ) . "\n\n" . $block;
+		if ( false !== strpos( $current, $block ) ) {
+			return true;
+		}
+		// Khối cũ bị sửa/rút ruột -> bỏ đi, ghi lại khối chuẩn.
+		$current = self::strip_block( $current );
+		$new     = '' === $current ? $block : $current . "\n\n" . $block;
 		return false !== @file_put_contents( $file, $new ); // phpcs:ignore
+	}
+
+	/**
+	 * Gỡ khối của MT Security khỏi nội dung .htaccess.
+	 *
+	 * @param string $content Nội dung.
+	 * @return string
+	 */
+	private static function strip_block( $content ) {
+		$m = preg_quote( self::HTACCESS_MARKER, '/' );
+		return trim( (string) preg_replace( '/\n*# BEGIN ' . $m . '.*?# END ' . $m . "\n?/s", "\n", $content ) );
 	}
 
 	/**
@@ -74,8 +87,7 @@ class MT_Sec_Scanner {
 			return;
 		}
 		$c   = (string) file_get_contents( $file );
-		$new = preg_replace( '/\n*# BEGIN ' . preg_quote( self::HTACCESS_MARKER, '/' ) . '.*?# END ' . preg_quote( self::HTACCESS_MARKER, '/' ) . "\n?/s", "\n", $c );
-		$new = trim( (string) $new );
+		$new = self::strip_block( $c );
 		if ( '' === $new ) {
 			@unlink( $file ); // phpcs:ignore
 		} else {
@@ -104,6 +116,8 @@ class MT_Sec_Scanner {
 			'new_files'       => array(),
 			'changed_files'   => array(),
 			'upload_php'      => array(),
+			'upload_config'   => array(),
+			'rogue_admins'    => array(),
 			'bad_options'     => array(),
 		);
 
@@ -115,6 +129,7 @@ class MT_Sec_Scanner {
 		$this->scan_persistence_files( $report );
 		$this->scan_uploads( $report );
 		$this->scan_options( $report );
+		$this->scan_admins( $report );
 
 		update_option( MT_Sec_Integrity::REPORT_OPTION, $report, false );
 		return $report;
@@ -176,15 +191,16 @@ class MT_Sec_Scanner {
 			require_once ABSPATH . 'wp-admin/includes/plugin.php';
 		}
 		$all    = get_plugins();
-		$active = (array) get_option( 'active_plugins', array() );
-		$done   = 0;
-		foreach ( $active as $file ) {
+		// Đang chạy trước, rồi tới plugin đã tắt: file của plugin tắt vẫn gọi thẳng qua URL được.
+		$files = array_unique( array_merge( (array) get_option( 'active_plugins', array() ), array_keys( $all ) ) );
+		$done  = 0;
+		foreach ( $files as $file ) {
 			$slug = dirname( $file );
 			if ( MT_SEC_BASENAME === $file ) {
 				$this->scan_self( $report );
 				continue;
 			}
-			if ( '.' === $slug || empty( $all[ $file ]['Version'] ) || $done >= 40 ) {
+			if ( '.' === $slug || empty( $all[ $file ]['Version'] ) || $done >= 60 ) {
 				continue;
 			}
 			$done++;
@@ -361,6 +377,16 @@ class MT_Sec_Scanner {
 			}
 			$report['upload_php'][] = 'uploads/' . self::rel( $abs, $up['basedir'] );
 		}
+		// File cấu hình khiến ảnh (.jpg...) chạy được như PHP.
+		foreach ( self::list_php( $up['basedir'], 200, '/^\.(htaccess|user\.ini)$|^php\.ini$/i' ) as $abs ) {
+			$body = '.htaccess' === strtolower( basename( $abs ) ) ? (string) file_get_contents( $abs, false, null, 0, 65536 ) : '';
+			if ( '' === $body && '.htaccess' === strtolower( basename( $abs ) ) ) {
+				continue;
+			}
+			if ( '' === $body || preg_match( '/auto_(prepend|append)_file|^\s*(addhandler|addtype|sethandler)\b[^\n]*(php|cgi)/im', $body ) ) {
+				$report['upload_config'][] = 'uploads/' . self::rel( $abs, $up['basedir'] );
+			}
+		}
 	}
 
 	/**
@@ -390,13 +416,30 @@ class MT_Sec_Scanner {
 	}
 
 	/**
-	 * Liệt kê file có đuôi PHP (đệ quy, có giới hạn).
+	 * Admin chưa duyệt hoặc bị ẩn. Bắt cả tài khoản chèn thẳng vào DB, không qua hook nào của WordPress.
+	 *
+	 * @param array $report Báo cáo.
+	 */
+	private function scan_admins( &$report ) {
+		if ( empty( $this->s['user_guard'] ) || empty( $this->s['guard_admins'] ) || ! MT_Sec_User_Guard::has_baseline() ) {
+			return;
+		}
+		foreach ( ( new MT_Sec_User_Guard( $this->s ) )->get_admin_report() as $r ) {
+			if ( ! $r['authorized'] || $r['hidden'] ) {
+				$report['rogue_admins'][] = $r['login'] . ' (' . $r['email'] . ')';
+			}
+		}
+	}
+
+	/**
+	 * Liệt kê file có đuôi PHP, hoặc khớp mẫu tên cho trước (đệ quy, có giới hạn).
 	 *
 	 * @param string $dir   Thư mục.
 	 * @param int    $limit Số kết quả tối đa.
+	 * @param string $match Mẫu tên file.
 	 * @return string[]
 	 */
-	public static function list_php( $dir, $limit ) {
+	public static function list_php( $dir, $limit, $match = '/\.(php[0-9]?|phtml|phar|pht)$/i' ) {
 		$out = array();
 		if ( ! is_dir( $dir ) ) {
 			return $out;
@@ -412,7 +455,7 @@ class MT_Sec_Scanner {
 				if ( ++$seen > 200000 ) {
 					break; // Chặn trên để không treo khi thư mục khổng lồ.
 				}
-				if ( $f->isFile() && preg_match( '/\.(php[0-9]?|phtml|phar|pht)$/i', $f->getFilename() ) ) {
+				if ( $f->isFile() && preg_match( $match, $f->getFilename() ) ) {
 					$out[] = $f->getPathname();
 					if ( count( $out ) >= $limit ) {
 						break;
@@ -465,6 +508,8 @@ class MT_Sec_Scanner {
 	public static function issue_labels() {
 		return array(
 			'upload_php'      => __( 'File PHP trong uploads (nghi webshell)', 'mt-security' ),
+			'upload_config'   => __( 'File cấu hình lạ trong uploads (cho ảnh chạy như PHP)', 'mt-security' ),
+			'rogue_admins'    => __( 'Tài khoản quản trị chưa duyệt / bị ẩn', 'mt-security' ),
 			'hidden_plugins'  => __( 'Plugin đang chạy nhưng bị GIẤU', 'mt-security' ),
 			'new_files'       => __( 'File mới ở mu-plugins / wp-content', 'mt-security' ),
 			'changed_files'   => __( 'File bị sửa ở mu-plugins / wp-content', 'mt-security' ),
