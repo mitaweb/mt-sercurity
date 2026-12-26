@@ -1,10 +1,10 @@
 === MT Security ===
-Contributors: MT
+Contributors: MT DIGITAL
 Tags: security, firewall, 2fa, anti-spam, brute force, hide login, xmlrpc
 Requires at least: 5.3
 Tested up to: 6.7
 Requires PHP: 7.2
-Stable tag: 1.3.0
+Stable tag: 1.3.1
 License: GPLv2 or later
 
 Bộ bảo mật toàn diện, nhẹ và nhanh cho WordPress.
@@ -41,6 +41,9 @@ Bộ bảo mật toàn diện, nhẹ và nhanh cho WordPress.
 * Nếu dùng Cloudflare/Proxy, bật tùy chọn "Đang dùng Cloudflare/Proxy tin cậy" để lấy đúng IP và whitelist IP của bạn.
 
 == Changelog ==
+
+= 1.3.1 =
+* Sửa link "Ghé thăm trang web" ở trang Plugins (trước đây trỏ tới địa chỉ mẫu example.com) -> trang GitHub của plugin; tác giả hiển thị "MT DIGITAL"; cập nhật mô tả plugin.
 
 = 1.3.0 =
 Rà soát bảo mật toàn bộ plugin, vá lỗ hổng và dọn code thừa.

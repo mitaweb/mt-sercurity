@@ -157,7 +157,7 @@ class MT_Sec_Updater {
 			'name'          => 'MT Security',
 			'slug'          => self::SLUG,
 			'version'       => $m['version'],
-			'author'        => 'MT',
+			'author'        => 'MT DIGITAL',
 			'homepage'      => 'https://github.com/' . self::REPO,
 			'requires'      => isset( $m['requires'] ) ? $m['requires'] : '',
 			'tested'        => isset( $m['tested'] ) ? $m['tested'] : '',
