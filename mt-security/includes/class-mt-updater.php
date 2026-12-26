@@ -19,6 +19,7 @@ class MT_Sec_Updater {
 	const REPO          = 'mitaweb/mt-sercurity';
 	const BRANCH        = 'main';
 	const SLUG          = 'mt-security';
+	const HOMEPAGE = 'https://mtdigital.vn/mt-security-plugin-bao-mat-wordpress/';
 	const CACHE         = 'mt_sec_update_manifest';
 	const CACHE_TTL     = 6 * HOUR_IN_SECONDS;
 	const FAIL_TTL      = HOUR_IN_SECONDS;
@@ -102,7 +103,7 @@ class MT_Sec_Updater {
 			'slug'          => self::SLUG,
 			'plugin'        => MT_SEC_BASENAME,
 			'new_version'   => $m['version'],
-			'url'           => 'https://github.com/' . self::REPO,
+			'url'           => self::HOMEPAGE,
 			'package'       => self::package_url(),
 			'tested'        => isset( $m['tested'] ) ? $m['tested'] : '',
 			'requires'      => isset( $m['requires'] ) ? $m['requires'] : '',
@@ -148,7 +149,7 @@ class MT_Sec_Updater {
 			'slug'          => self::SLUG,
 			'version'       => $m['version'],
 			'author'        => 'MT DIGITAL',
-			'homepage'      => 'https://github.com/' . self::REPO,
+			'homepage'      => self::HOMEPAGE,
 			'requires'      => isset( $m['requires'] ) ? $m['requires'] : '',
 			'tested'        => isset( $m['tested'] ) ? $m['tested'] : '',
 			'requires_php'  => isset( $m['requires_php'] ) ? $m['requires_php'] : '',

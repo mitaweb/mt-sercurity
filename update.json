@@ -1,10 +1,10 @@
 {
     "version": "1.4.0",
-    "released": "2026-12-26 06:51:00",
+    "released": "2026-12-26 09:44:56",
     "requires": "5.3",
     "requires_php": "7.2",
     "tested": "6.7",
-    "sha256": "b218cb22c64d75b826b46e0def4c86376e619cf30bfee012420c16e6823a97d5",
+    "sha256": "2786357008621f584a29485c0f997ac9a0425c87485e03020cbd1027ee46187b",
     "files": {
         "includes/class-mt-2fa.php": "419ac0a40038110e843849bfc0e94e22",
         "includes/class-mt-admin.php": "6d387a2c97fb7c3197533121dc031eb0",
@@ -16,10 +16,10 @@
         "includes/class-mt-login-url.php": "c0b0d1d1389a3dee49b7f14873ccaaff",
         "includes/class-mt-scanner.php": "6da0924c4803cfd229c964b738d92562",
         "includes/class-mt-security.php": "62954c30c1ceb613667b660ee11f5c75",
-        "includes/class-mt-updater.php": "a2676cc4a081e5b6b0062d9c55f54945",
+        "includes/class-mt-updater.php": "812811d9b3b4fc6e1638892032b1844d",
         "includes/class-mt-user-guard.php": "83a387ef55d8e598729f5356a54a8641",
-        "mt-security.php": "3247ddf7eb8a9f557529c91a0d4b9ebd",
-        "readme.txt": "0f5b9ba0e15a399ab3aa9479e44f4807",
+        "mt-security.php": "5b50f68acdc91925e0cdba70d18aeb85",
+        "readme.txt": "1264ea037a1a1e11fbb5bb90e302f19f",
         "uninstall.php": "d25d12cbfb3b4297c95526f40ab9048e"
     }
 }

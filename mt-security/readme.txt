@@ -48,10 +48,11 @@ Làm gọn plugin, không bỏ lớp bảo vệ nào.
 * Sửa: khi bật "Đổi đường dẫn đăng nhập", link "Quên mật khẩu" dẫn về form đăng nhập thay vì trang đặt lại mật khẩu.
 * Sửa: nếu database từng bị ghi thẳng default_role = administrator, bộ quét nay báo và tự sửa về subscriber (trước đây chủ site không sửa được trong Cài đặt).
 * Dọn code thừa: flush rewrite (plugin không dùng rewrite rule), nạp thư mục bản dịch không tồn tại, hàm không dùng, các đoạn dò mẫu lặp trong tường lửa.
+* Link "Ghé thăm trang web" và tác giả trỏ về trang giới thiệu plugin trên mtdigital.vn.
 * Rút gọn changelog các bản cũ.
 
 = 1.3.1 =
-* Sửa link "Ghé thăm trang web" ở trang Plugins (trước đây trỏ tới địa chỉ mẫu example.com) -> trang GitHub của plugin; tác giả hiển thị "MT DIGITAL"; cập nhật mô tả plugin.
+* Sửa link "Ghé thăm trang web" ở trang Plugins (trước đây trỏ tới địa chỉ mẫu example.com); tác giả hiển thị "MT DIGITAL"; cập nhật mô tả plugin.
 
 = 1.3.0 =
 Rà soát bảo mật toàn bộ plugin, vá lỗ hổng và dọn code thừa.
