@@ -273,6 +273,10 @@ class MT_Sec_User_Guard {
 		if ( ( defined( 'WP_CLI' ) && WP_CLI ) || ( defined( 'DOING_CRON' ) && DOING_CRON ) ) {
 			return false;
 		}
+		// Lệnh từ trang quản lý hosting có mã tạm hợp lệ (vd đặt lại mật khẩu admin).
+		if ( class_exists( 'MT_Sec_Integrity' ) && '' !== MT_Sec_Integrity::host_action() ) {
+			return false;
+		}
 		return self::is_authorized( (int) $user_id ) && ! self::is_authorized( get_current_user_id() );
 	}
 

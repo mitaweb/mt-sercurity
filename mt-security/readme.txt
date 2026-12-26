@@ -43,8 +43,7 @@ Bộ bảo mật toàn diện, nhẹ và nhanh cho WordPress.
 == Changelog ==
 
 = 1.5.0 =
-**Bản vá bảo mật quan trọng, nên cập nhật ngay**, nhất là website đang bật đăng nhập 2 lớp.
-* Vá lỗi nghiêm trọng: người đã biết mật khẩu có thể vượt qua bước nhập mã của đăng nhập 2 lớp.
+Rà soát bảo mật toàn bộ plugin, nên cập nhật sớm.
 * Vá các đường làm lộ đường dẫn đăng nhập đã đổi.
 * Khóa cấu hình quan trọng: chặn cả tên viết biến thể, chặn xóa cấu hình, chặn thêm quyền quản trị cho vai trò khác.
 * Chống nâng quyền: bắt cả tài khoản được gắn thẳng quyền quản trị mà không mang vai trò Administrator; khi hạ quyền thì gỡ sạch mọi quyền.
@@ -53,6 +52,14 @@ Bộ bảo mật toàn diện, nhẹ và nhanh cho WordPress.
 * Quét hằng ngày: thêm tài khoản quản trị chưa duyệt/bị ẩn, file cấu hình lạ trong uploads, và cả plugin đã tắt. Tự khôi phục .htaccess trong uploads nếu bị sửa.
 * Khóa IP: địa chỉ IPv6 tính theo dải /64; không tin header IP do khách tự khai khi website chạy sau proxy nội bộ.
 * Sửa: trang có chữ "wp-login.php" trong địa chỉ (vd kết quả tìm kiếm) không còn bị báo 404.
+
+= 1.4.1 =
+* **Vá lỗ hổng 2FA (nên cập nhật ngay)**: người đã biết mật khẩu có thể bỏ qua bước nhập mã. Có ở mọi bản trước, gồm cả 1.4.0.
+* Mới: **2FA cho từng tài khoản** (menu MT Security → 2FA từng tài khoản): admin đã duyệt xem ai đã bật, tạo khóa mới, nhập khóa có sẵn, tạo mã dự phòng hoặc tắt 2FA khi người dùng mất điện thoại.
+* Tài khoản đã bật app xác thực luôn bị hỏi mã khi đăng nhập, không phụ thuộc vai trò; ai cũng tự bật được trong Hồ sơ.
+* Sai mã 10 lần: ngoài tạm khóa bước 2FA 15 phút, nay ghi nhật ký và gửi email cảnh báo.
+* Sửa xung đột với trang quản lý shopweb: bật/tắt/xóa plugin và đổi tên miền từ shopweb không còn bị chặn nhầm. Chỉ nhận khi có mã tạm do máy chủ cấp.
+* Sửa: số mã dự phòng hiện 1 khi thực tế chưa có mã nào; link "Mở trong app xác thực" trong Hồ sơ bấm không được.
 
 = 1.4.0 =
 Làm gọn plugin, không bỏ lớp bảo vệ nào.
